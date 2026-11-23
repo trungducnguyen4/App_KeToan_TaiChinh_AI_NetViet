@@ -435,12 +435,12 @@ export default function DashboardPage() {
                       : s.productType === "FILTERED_OIL"
                       ? "Dầu lọc"
                       : s.productType === "MEAL_BROWN"
-                      ? "Cám dừa nâu"
+                      ? "Cám nâu"
                       : s.productType === "MEAL_WHITE"
-                      ? "Cám dừa trắng"
+                      ? "Cám trắng"
                       : s.productType === "MEAL_WHOLE"
-                      ? "Cám dừa nguyên"
-                      : "Cám dừa";
+                      ? "Cám nguyên"
+                      : "Cám";
                   return (
                     <tr key={s.id || s.voucherNo}>
                       <td className="font-mono" style={{ fontWeight: 700, color: "#0369a1" }}>{s.voucherNo}</td>

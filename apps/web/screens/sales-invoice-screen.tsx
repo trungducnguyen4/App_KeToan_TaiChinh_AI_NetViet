@@ -53,12 +53,12 @@ const PRODUCT_DEFINITIONS: Record<
   SalesProductType,
   { name: string; category: "OIL" | "MEAL"; defaultPrice: number; defaultVat: number; badgeColor: string; badgeBg: string }
 > = {
-  CRUDE_OIL: { name: "Dầu dừa thô", category: "OIL", defaultPrice: 30000, defaultVat: 8, badgeColor: "#0369a1", badgeBg: "#e0f2fe" },
-  FILTERED_OIL: { name: "Dầu dừa lọc", category: "OIL", defaultPrice: 33500, defaultVat: 8, badgeColor: "#047857", badgeBg: "#d1fae5" },
-  BYPRODUCT: { name: "Cám dừa thành phẩm", category: "MEAL", defaultPrice: 1400, defaultVat: 0, badgeColor: "#92400e", badgeBg: "#fef3c7" },
-  MEAL_BROWN: { name: "Cám dừa nâu", category: "MEAL", defaultPrice: 1250, defaultVat: 0, badgeColor: "#78350f", badgeBg: "#fef3c7" },
-  MEAL_WHITE: { name: "Cám dừa trắng", category: "MEAL", defaultPrice: 1850, defaultVat: 0, badgeColor: "#4338ca", badgeBg: "#e0e7ff" },
-  MEAL_WHOLE: { name: "Cám dừa nguyên", category: "MEAL", defaultPrice: 1500, defaultVat: 0, badgeColor: "#b45309", badgeBg: "#fef3c7" }
+  CRUDE_OIL: { name: "Dầu thô", category: "OIL", defaultPrice: 30000, defaultVat: 8, badgeColor: "#0369a1", badgeBg: "#e0f2fe" },
+  FILTERED_OIL: { name: "Dầu lọc", category: "OIL", defaultPrice: 33500, defaultVat: 8, badgeColor: "#047857", badgeBg: "#d1fae5" },
+  BYPRODUCT: { name: "Cám thành phẩm", category: "MEAL", defaultPrice: 1400, defaultVat: 0, badgeColor: "#92400e", badgeBg: "#fef3c7" },
+  MEAL_BROWN: { name: "Cám nâu", category: "MEAL", defaultPrice: 1250, defaultVat: 0, badgeColor: "#78350f", badgeBg: "#fef3c7" },
+  MEAL_WHITE: { name: "Cám trắng", category: "MEAL", defaultPrice: 1850, defaultVat: 0, badgeColor: "#4338ca", badgeBg: "#e0e7ff" },
+  MEAL_WHOLE: { name: "Cám nguyên", category: "MEAL", defaultPrice: 1500, defaultVat: 0, badgeColor: "#b45309", badgeBg: "#fef3c7" }
 };
 
 export default function SalesInvoiceScreen() {
@@ -415,8 +415,8 @@ export default function SalesInvoiceScreen() {
             unit="kg"
             themeColor="#d97706"
             slices={[
-              { name: "Dầu dừa thô", amount: crudeOilAmount, quantity: crudeOilQty, unit: "kg", color: "#d97706", filterValue: "CRUDE_OIL" },
-              { name: "Dầu dừa lọc", amount: filteredOilAmount, quantity: filteredOilQty, unit: "kg", color: "#059669", filterValue: "FILTERED_OIL" }
+              { name: "Dầu thô", amount: crudeOilAmount, quantity: crudeOilQty, unit: "kg", color: "#d97706", filterValue: "CRUDE_OIL" },
+              { name: "Dầu lọc", amount: filteredOilAmount, quantity: filteredOilQty, unit: "kg", color: "#059669", filterValue: "FILTERED_OIL" }
             ]}
             onFilterProduct={(val) => {
               setFilterProduct(val);
@@ -471,8 +471,8 @@ export default function SalesInvoiceScreen() {
             >
               <option value="ALL">Tất cả sản phẩm</option>
               <option value="ALL_OIL">Nhóm Dầu Dừa (Thô &amp; Lọc)</option>
-              <option value="CRUDE_OIL">-- Dầu dừa thô</option>
-              <option value="FILTERED_OIL">-- Dầu dừa lọc</option>
+              <option value="CRUDE_OIL">-- Dầu thô</option>
+              <option value="FILTERED_OIL">-- Dầu lọc</option>
               <option value="ALL_MEAL">Nhóm Cám Dừa (3 loại)</option>
               <option value="MEAL_BROWN">-- Cám nâu</option>
               <option value="MEAL_WHITE">-- Cám trắng</option>
@@ -508,7 +508,11 @@ export default function SalesInvoiceScreen() {
               </thead>
               <tbody>
                 {pagedInvoices.map((inv) => {
-                  const def = PRODUCT_DEFINITIONS[inv.productType] || {
+                  const rawDef = PRODUCT_DEFINITIONS[inv.productType];
+                  const def = rawDef ? {
+                    ...rawDef,
+                    name: rawDef.name.replace(/^Dầu dừa /i, "Dầu ").replace(/^Cám dừa /i, "Cám ")
+                  } : {
                     name: inv.productName || "Sản phẩm",
                     category: "OIL",
                     badgeColor: "#0369a1",
@@ -979,8 +983,8 @@ export default function SalesInvoiceScreen() {
                       style={{ fontWeight: 700 }}
                     >
                       <optgroup label="Nhóm Dầu Dừa (Xuất xưởng / tinh chế)">
-                        <option value="CRUDE_OIL">Dầu dừa thô xuất xưởng</option>
-                        <option value="FILTERED_OIL">Dầu dừa lọc sạch (khung bản / ly tâm)</option>
+                        <option value="CRUDE_OIL">Dầu thô xuất xưởng</option>
+                        <option value="FILTERED_OIL">Dầu lọc sạch (khung bản / ly tâm)</option>
                       </optgroup>
                       <optgroup label="Nhóm Cám Dừa (3 loại chuẩn xưởng)">
                         <option value="MEAL_BROWN">Cám nâu (ép nguyên vỏ/lụa đậm)</option>
