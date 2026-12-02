@@ -541,9 +541,12 @@ export default function PurchasingScreen() {
       <head>
         <meta charset="utf-8" />
         <title>In chứng từ - ${inv.voucherNo}</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
         <style>
           @page { size: A5 landscape; margin: 10mm; }
-          body { font-family: Arial, sans-serif; color: #0f172a; margin: 0; padding: 14px; font-size: 12.5px; }
+          body { font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 14px; font-size: 12.5px; line-height: 1.45; }
           .header { display: flex; justify-content: space-between; border-bottom: 2px solid #064e3b; padding-bottom: 8px; margin-bottom: 12px; gap: 16px; }
           .company { font-weight: 700; font-size: 13.5px; color: #064e3b; }
           .title { text-align: center; font-size: 16px; font-weight: 800; margin: 8px 0 4px; }
@@ -609,7 +612,15 @@ export default function PurchasingScreen() {
           <div><strong>Thương lái / Người giao</strong>(Ký, họ tên)</div>
           <div><strong>Kế toán trưởng</strong>(Ký, họ tên)</div>
         </div>
-        <script>window.onload = function() { window.print(); };</script>
+        <script>
+          window.onload = function() {
+            if (document.fonts && document.fonts.ready) {
+              document.fonts.ready.then(function() { window.print(); });
+            } else {
+              window.print();
+            }
+          };
+        </script>
       </body>
       </html>
     `);
