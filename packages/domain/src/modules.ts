@@ -5,12 +5,12 @@ export const workitModules: WorkitModule[] = [
     key: "purchasing",
     code: "60",
     name: "Hóa đơn Vào & Thu mua",
-    description: "Bảng kê thu mua vỏ dừa từ thương lái (phiếu cân), hóa đơn chi phí sản xuất và quản lý tệp đính kèm.",
+    description: "Bảng kê thu mua cơm dừa từ thương lái (phiếu cân), hóa đơn chi phí sản xuất và quản lý tệp đính kèm.",
     icon: "ShoppingCart",
     accent: "#c77d14",
     status: "ready",
     route: "/modules/purchasing",
-    primaryScreens: ["Phiếu cân thu mua vỏ dừa", "Hóa đơn chi phí VAT", "Bảng kê thu mua thương lái"]
+    primaryScreens: ["Phiếu cân thu mua cơm dừa", "Hóa đơn chi phí VAT", "Bảng kê thu mua thương lái"]
   },
   {
     key: "sales",
@@ -27,12 +27,12 @@ export const workitModules: WorkitModule[] = [
     key: "inventory",
     code: "62",
     name: "Kho & Công đoạn Ép/Lọc",
-    description: "Nhập vỏ dừa thô, chuyển công đoạn ép/lọc, nhập kho dầu dừa thô và đo lường tỷ lệ thu hồi.",
+    description: "Nhập cơm dừa thô, chuyển công đoạn ép/lọc, nhập kho dầu dừa thô và đo lường tỷ lệ thu hồi.",
     icon: "Warehouse",
     accent: "#0d9488",
     status: "ready",
     route: "/modules/inventory",
-    primaryScreens: ["Mẻ ép & Lọc dầu", "Kho vỏ dừa", "Kho dầu dừa thô", "Kho bã dừa"]
+    primaryScreens: ["Mẻ ép & Lọc dầu", "Kho cơm dừa", "Kho dầu dừa thô", "Kho bã dừa"]
   },
   {
     key: "cash",
@@ -49,7 +49,7 @@ export const workitModules: WorkitModule[] = [
     key: "receivables",
     code: "38",
     name: "Công nợ Thương lái & KH",
-    description: "Công nợ phải trả thương lái thu mua vỏ dừa và công nợ phải thu khách mua dầu dừa.",
+    description: "Công nợ phải trả thương lái thu mua cơm dừa và công nợ phải thu khách mua dầu dừa.",
     icon: "ReceiptText",
     accent: "#5967d8",
     status: "ready",
@@ -112,10 +112,10 @@ export const workitModules: WorkitModule[] = [
 ];
 
 export const accountingKpis: KpiCard[] = [
-  { label: "Sản lượng vỏ dừa ép", value: "125.4 Tấn", delta: "Trong kỳ hiện tại", tone: "blue" },
+  { label: "Sản lượng cơm dừa ép", value: "125.4 Tấn", delta: "Trong kỳ hiện tại", tone: "blue" },
   { label: "Sản lượng dầu dừa thô", value: "26.8 Tấn", delta: "~29,500 Lít thu hồi", tone: "green" },
   { label: "Tỷ lệ thu hồi dầu", value: "21.37%", delta: "Định mức chuẩn: 20-23%", tone: "green" },
-  { label: "Chi phí nguyên liệu", value: "4,200 đ/kg", delta: "Bình quân vỏ dừa", tone: "amber" },
+  { label: "Chi phí nguyên liệu", value: "4,200 đ/kg", delta: "Bình quân cơm dừa", tone: "amber" },
   { label: "Chi phí vận hành xưởng", value: "1,850 đ/kg", delta: "Điện, nước, nhân công, máy", tone: "blue" },
   { label: "Giá thành 1 kg dầu thô", value: "21,450 đ", delta: "Tính theo thời gian thực", tone: "green" },
   { label: "Doanh thu xuất bán", value: "804.0 Tr", delta: "Dầu dừa thô xuất xưởng", tone: "blue" },
@@ -124,9 +124,9 @@ export const accountingKpis: KpiCard[] = [
 ];
 
 export const cashDashboardMetrics: CashDashboardMetric[] = [
-  { label: "Quỹ tiền mặt xưởng", value: "345.5 Tr", hint: "Chi trả tiền xe vỏ dừa tại xưởng", tone: "green" },
+  { label: "Quỹ tiền mặt xưởng", value: "345.5 Tr", hint: "Chi trả tiền xe cơm dừa tại xưởng", tone: "green" },
   { label: "Tài khoản ngân hàng", value: "1.82 Tỷ", hint: "Chuyển khoản thương lái & nhận tiền dầu", tone: "blue" },
-  { label: "Công nợ thương lái đến hạn", value: "68.0 Tr", hint: "2 chuyến vỏ dừa đang chờ cân", tone: "amber" },
+  { label: "Công nợ thương lái đến hạn", value: "68.0 Tr", hint: "2 chuyến cơm dừa đang chờ cân", tone: "amber" },
   { label: "Chứng từ chờ duyệt", value: "4", hint: "Hóa đơn tiền điện & 3 phiếu cân", tone: "red" }
 ];
 

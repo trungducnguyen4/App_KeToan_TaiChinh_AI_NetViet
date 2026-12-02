@@ -1,4 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { CounterpartyType, MatchingStatus, PaymentChannel, Prisma } from "@prisma/client";
 import {
@@ -367,6 +369,8 @@ export class WorkitService {
 
     return {
       metrics,
+      rawCashBalance: cashBalance,
+      rawBankBalance: bankBalance,
       vouchersByType: CASH_VOUCHER_TYPES.map((type) => ({
         type,
         count: vouchers.find((item) => item.voucherType === type)?._count ?? 0
@@ -1290,13 +1294,70 @@ export class WorkitService {
           : {})
       },
       include: {
-        lines: true
+        lines: true,
+        batch: { select: { batchCode: true } }
       },
       orderBy: { voucherDate: "desc" }
     });
 
+    const voucherIds = vouchers.map((v) => v.id);
+    const attachmentRows = voucherIds.length > 0
+      ? await this.prisma.attachmentFile.findMany({
+          where: {
+            organization_id: context.organization.id,
+            entity_name: "purchasing_voucher",
+            entity_id: { in: voucherIds }
+          },
+          orderBy: { createdAt: "asc" }
+        })
+      : [];
+
+    const attachmentsByVoucher = new Map<string, any[]>();
+    for (const att of attachmentRows) {
+      const arr = attachmentsByVoucher.get(att.entity_id) || [];
+      arr.push({
+        id: att.id,
+        fileName: path.basename(att.storageKey),
+        originalName: att.fileName,
+        fileUrl: att.storageKey.startsWith("http") ? att.storageKey : `http://localhost:4000${att.storageKey}`,
+        storageKey: att.storageKey,
+        mimeType: att.mimeType,
+        size: Number(att.file_size)
+      });
+      attachmentsByVoucher.set(att.entity_id, arr);
+    }
+
+    const voucherNos = vouchers.map((v) => v.voucherNo);
+    const paymentRows = voucherNos.length > 0
+      ? await this.prisma.voucher.findMany({
+          where: {
+            organizationId: context.organization.id,
+            voucherType: { in: ["PC", "BN"] },
+            reference_invoice_no: { in: voucherNos }
+          },
+          orderBy: { voucherDate: "desc" }
+        })
+      : [];
+
+    const paymentsByVoucherNo = new Map<string, any[]>();
+    for (const p of paymentRows) {
+      if (!p.reference_invoice_no) continue;
+      const arr = paymentsByVoucherNo.get(p.reference_invoice_no) || [];
+      arr.push({
+        id: p.id,
+        voucherNo: p.voucherNo,
+        voucherType: p.voucherType,
+        voucherDate: p.voucherDate.toISOString().slice(0, 10),
+        paymentChannel: p.payment_channel || (p.voucherType === "BN" ? "bank" : "cash"),
+        totalAmount: Number(p.total_debit || p.total_credit || 0),
+        description: p.description || ""
+      });
+      paymentsByVoucherNo.set(p.reference_invoice_no, arr);
+    }
+
     return vouchers.map((v) => {
-      const firstLine = v.lines[0];
+      const firstLine = v.lines.find((l) => Number(l.debit_amount) > 0) || v.lines[0];
+      const vatLine = v.lines.find((l) => l.tax_rate && Number(l.tax_rate) > 0);
       const isPaid = Number(v.matched_amount) >= Number(v.total_credit) && Number(v.total_credit) > 0;
       return {
         id: v.id,
@@ -1312,16 +1373,23 @@ export class WorkitService {
         processStage: (v.process_stage || undefined) as any,
         allocationMode: (v.allocation_mode || "BATCH") as any,
         batchId: v.batch_id || undefined,
+        batchCode: v.batch?.batchCode || undefined,
+        vehiclePlate: (v.description?.match(/xe\s+([0-9A-Z.-]+)/i)?.[1]) || undefined,
         netWeightKg: firstLine?.quantity ? Number(firstLine.quantity) : undefined,
         unitPrice: firstLine?.unit_price ? Number(firstLine.unit_price) : undefined,
+        handlingFee: firstLine?.quantity && firstLine?.unit_price
+          ? Math.max(0, Number(v.total_credit) - Math.round(Number(firstLine.quantity) * Number(firstLine.unit_price)) - (v.lines[1]?.tax_rate ? Number(v.lines[1].debit_amount) : 0))
+          : undefined,
         subtotal: Number(firstLine?.debit_amount || v.total_debit),
-        vatRate: firstLine?.tax_rate ? Number(firstLine.tax_rate) : undefined,
-        vatAmount: Number(v.total_credit) - Number(firstLine?.debit_amount || 0),
+        vatRate: vatLine?.tax_rate ? Number(vatLine.tax_rate) : undefined,
+        vatAmount: vatLine ? Number(vatLine.debit_amount) : 0,
         totalAmount: Number(v.total_credit),
         description: v.description || "",
         paymentStatus: isPaid ? "PAID" : "UNPAID",
         paymentVoucherNo: isPaid ? v.reference_invoice_no : undefined,
         checksum: v.source_checksum || undefined,
+        attachments: attachmentsByVoucher.get(v.id) || [],
+        paymentVouchers: paymentsByVoucherNo.get(v.voucherNo) || [],
         createdAt: v.createdAt.toISOString()
       };
     });
@@ -1382,6 +1450,222 @@ export class WorkitService {
     }
 
     return { isDuplicate: false };
+  }
+
+  async savePurchasingUploadedFiles(
+    files: Array<{ originalname: string; mimetype: string; size: number; buffer: Buffer }>,
+    meta: { voucherNo?: string; voucherDate?: string; docType?: string; costCategory?: string }
+  ) {
+    const allowedExts = new Set([".pdf", ".xml", ".jpg", ".jpeg", ".png", ".webp"]);
+    const maxFileSize = 10 * 1024 * 1024; // 10MB
+
+    const dateStr = meta.voucherDate && /^\d{4}-\d{2}-\d{2}$/.test(meta.voucherDate)
+      ? meta.voucherDate
+      : new Date().toISOString().slice(0, 10);
+    const [yyyy, mm, dd] = dateStr.split("-");
+    const yyyymmdd = `${yyyy}${mm}${dd}`;
+
+    const rawVoucherNo = (meta.voucherNo || "CHUNGTU").trim().toUpperCase();
+    const safeVoucherNo = rawVoucherNo.replace(/[^A-Z0-9_-]/g, "-").replace(/-+/g, "-") || "CHUNGTU";
+
+    let docFolder = "phieu-can";
+    if (meta.docType === "VAT_INVOICE") {
+      docFolder = "hoa-don-vat";
+    } else if (safeVoucherNo.startsWith("PC-") || meta.costCategory === "OVERHEAD") {
+      docFolder = "phieu-chi";
+    }
+
+    const uploadsBase = path.resolve(__dirname, "../../../../public/uploads");
+    const targetDir = path.join(uploadsBase, "purchasing", yyyy, mm, docFolder);
+    fs.mkdirSync(targetDir, { recursive: true });
+
+    const savedFiles: PurchasingAttachmentInput[] = [];
+
+    for (const file of files) {
+      const ext = path.extname(file.originalname || "").toLowerCase();
+      if (!allowedExts.has(ext)) {
+        throw new BadRequestException(`Định dạng tệp không hợp lệ (${file.originalname}). Chỉ chấp nhận: .pdf, .xml, .jpg, .jpeg, .png, .webp`);
+      }
+      if (file.size > maxFileSize) {
+        throw new BadRequestException(`Tệp "${file.originalname}" vượt quá giới hạn 10MB.`);
+      }
+
+      const randomHash = randomBytes(3).toString("hex");
+      const storedFileName = `${safeVoucherNo}_${yyyymmdd}_${randomHash}${ext}`;
+      const absPath = path.join(targetDir, storedFileName);
+      fs.writeFileSync(absPath, file.buffer);
+
+      const storageKey = `/uploads/purchasing/${yyyy}/${mm}/${docFolder}/${storedFileName}`;
+      const fileHash = createHash("sha256").update(file.buffer).digest("hex");
+
+      savedFiles.push({
+        fileName: storedFileName,
+        originalName: file.originalname,
+        fileUrl: `http://localhost:4000${storageKey}`,
+        storageKey,
+        mimeType: file.mimetype || "application/octet-stream",
+        size: file.size,
+        fileHash
+      });
+    }
+
+    return { files: savedFiles };
+  }
+
+  async getPurchasingAttachmentFile(id: string) {
+    const record = await this.prisma.attachmentFile.findUnique({ where: { id } });
+    if (!record) {
+      throw new NotFoundException("Không tìm thấy tệp đính kèm.");
+    }
+    const relPath = record.storageKey.replace(/^https?:\/\/[^/]+/, "").replace(/^\/uploads\/?/, "");
+    const uploadsBase = path.resolve(__dirname, "../../../../public/uploads");
+    const absolutePath = path.join(uploadsBase, relPath);
+    if (!fs.existsSync(absolutePath)) {
+      throw new NotFoundException("Tệp vật lý không tồn tại trên máy chủ.");
+    }
+    return {
+      absolutePath,
+      originalName: record.fileName,
+      mimeType: record.mimeType
+    };
+  }
+
+  async attachFilesToPurchasingInvoice(
+    id: string,
+    files: Array<{ originalname: string; mimetype: string; size: number; buffer: Buffer }>
+  ) {
+    const context = await this.ensureDefaultContext();
+    const voucher = await this.prisma.voucher.findUnique({ where: { id } });
+    if (!voucher) {
+      throw new NotFoundException("Không tìm thấy chứng từ.");
+    }
+
+    const existingCount = await this.prisma.attachmentFile.count({
+      where: {
+        organization_id: context.organization.id,
+        entity_name: "purchasing_voucher",
+        entity_id: id
+      }
+    });
+
+    const saved = await this.savePurchasingUploadedFiles(files, {
+      voucherNo: voucher.voucherNo,
+      voucherDate: voucher.voucherDate.toISOString().slice(0, 10),
+      docType: voucher.doc_type || undefined,
+      costCategory: voucher.cost_category || undefined
+    });
+
+    const createdItems = [];
+    for (const att of saved.files) {
+      const storageKey = att.storageKey || att.fileUrl;
+      const fileHash = att.fileHash || createHash("sha256").update(`${id}_${storageKey}_${randomUUID()}`).digest("hex");
+      const rec = await this.prisma.attachmentFile.create({
+        data: {
+          id: randomUUID(),
+          organization_id: context.organization.id,
+          entity_name: "purchasing_voucher",
+          entity_id: id,
+          fileName: att.originalName || att.fileName,
+          mimeType: att.mimeType || "application/octet-stream",
+          file_size: BigInt(att.size || 0),
+          storageKey,
+          file_hash: `${fileHash.slice(0, 100)}_${randomBytes(3).toString("hex")}`,
+          created_by: context.user.id,
+          createdAt: new Date()
+        }
+      });
+      createdItems.push({
+        id: rec.id,
+        fileName: path.basename(rec.storageKey),
+        originalName: rec.fileName,
+        fileUrl: rec.storageKey.startsWith("http") ? rec.storageKey : `http://localhost:4000${rec.storageKey}`,
+        storageKey: rec.storageKey,
+        mimeType: rec.mimeType,
+        size: Number(rec.file_size)
+      });
+    }
+
+    return { attachments: createdItems, totalCount: existingCount + createdItems.length };
+  }
+
+  async updatePurchasingInvoice(id: string, input: Record<string, any>) {
+    const voucher = await this.prisma.voucher.findUnique({ where: { id }, include: { lines: true } });
+    if (!voucher) {
+      throw new NotFoundException("Không tìm thấy chứng từ.");
+    }
+
+    const nextDate = input.voucherDate ? new Date(input.voucherDate) : voucher.voucherDate;
+    const nextTotal = input.totalAmount !== undefined ? Number(input.totalAmount) : Number(voucher.total_credit);
+    const nextSupplier = input.supplierName !== undefined ? String(input.supplierName).trim() : voucher.supplier_name;
+    const nextDesc = input.description !== undefined ? String(input.description).trim() : voucher.description;
+    const nextCostCat = input.costCategory || voucher.cost_category;
+    const nextAlloc = input.allocationMode || voucher.allocation_mode;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.voucher.update({
+        where: { id },
+        data: {
+          voucherDate: nextDate,
+          posting_date: nextDate,
+          supplier_name: nextSupplier,
+          description: nextDesc,
+          cost_category: nextCostCat,
+          allocation_mode: nextAlloc,
+          total_debit: nextTotal,
+          total_credit: nextTotal,
+          updatedAt: new Date()
+        }
+      });
+
+      const firstLine = voucher.lines.find((l) => l.lineNo === 1) || voucher.lines[0];
+      if (firstLine && (input.netWeightKg !== undefined || input.unitPrice !== undefined || input.subtotal !== undefined)) {
+        await tx.voucherLine.update({
+          where: { id: firstLine.id },
+          data: {
+            quantity: input.netWeightKg !== undefined ? Number(input.netWeightKg) : firstLine.quantity,
+            unit_price: input.unitPrice !== undefined ? Number(input.unitPrice) : firstLine.unit_price,
+            debit_amount: input.subtotal !== undefined ? Number(input.subtotal) : firstLine.debit_amount,
+            cost_category: nextCostCat
+          }
+        });
+      }
+    });
+
+    return { updated: true, id };
+  }
+
+  async deletePurchasingInvoice(id: string) {
+    const voucher = await this.prisma.voucher.findUnique({ where: { id } });
+    if (!voucher) {
+      throw new NotFoundException("Không tìm thấy chứng từ.");
+    }
+
+    const attachments = await this.prisma.attachmentFile.findMany({
+      where: { entity_name: "purchasing_voucher", entity_id: id }
+    });
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.attachmentFile.deleteMany({
+        where: { entity_name: "purchasing_voucher", entity_id: id }
+      });
+      await tx.voucherLine.deleteMany({
+        where: { voucherId: id }
+      });
+      await tx.voucher.delete({
+        where: { id }
+      });
+    });
+
+    const uploadsBase = path.resolve(__dirname, "../../../../public/uploads");
+    for (const att of attachments) {
+      const relPath = att.storageKey.replace(/^https?:\/\/[^/]+/, "").replace(/^\/uploads\/?/, "");
+      const absPath = path.join(uploadsBase, relPath);
+      if (fs.existsSync(absPath)) {
+        try { fs.unlinkSync(absPath); } catch {}
+      }
+    }
+
+    return { deleted: true, id };
   }
 
   async createPurchasingInvoice(input: CreatePurchasingInvoiceInput) {
@@ -1482,7 +1766,7 @@ export class WorkitService {
           status: "approved",
           approval_status: "approved",
           description: input.description || (input.docType === "PURCHASE_SLIP"
-            ? `Thu mua vỏ dừa xe ${input.vehiclePlate || ""} từ thương lái ${input.supplierName} (${input.netWeightKg || 0} kg)`
+            ? `Thu mua cơm dừa xe ${input.vehiclePlate || ""} từ thương lái ${input.supplierName} (${input.netWeightKg || 0} kg)`
             : `Hóa đơn chi phí ${input.costCategory} từ ${input.supplierName}`),
           counterparty_type: CounterpartyType.supplier,
           reference_invoice_no: input.voucherNo,
@@ -1557,6 +1841,28 @@ export class WorkitService {
           created_at: new Date()
         }
       });
+
+      if (input.attachments && input.attachments.length > 0) {
+        for (const att of input.attachments) {
+          const storageKey = att.storageKey || att.fileUrl;
+          const fileHash = att.fileHash || createHash("sha256").update(`${created.id}_${storageKey}_${randomUUID()}`).digest("hex");
+          await tx.attachmentFile.create({
+            data: {
+              id: randomUUID(),
+              organization_id: context.organization.id,
+              entity_name: "purchasing_voucher",
+              entity_id: created.id,
+              fileName: att.originalName || att.fileName,
+              mimeType: att.mimeType || "application/octet-stream",
+              file_size: BigInt(att.size || 0),
+              storageKey,
+              file_hash: `${fileHash.slice(0, 100)}_${randomBytes(3).toString("hex")}`,
+              created_by: context.user.id,
+              createdAt: new Date()
+            }
+          });
+        }
+      }
 
       await this.createAuditEvent(tx, {
         organizationId: context.organization.id,
@@ -1690,7 +1996,7 @@ export class WorkitService {
           ]
         } : {})
       },
-      orderBy: { batchDate: "desc" }
+      orderBy: [{ batchDate: "desc" }, { createdAt: "desc" }]
     });
 
     return batches.map((b) => ({
@@ -1808,7 +2114,7 @@ export class WorkitService {
 
       if (avgYieldRate >= 22.0) {
         rating = "EXCELLENT";
-        recommendation = "[XUẤT SẮC] Vỏ dừa già, khô, tỷ lệ dầu rất cao (>22%). Ưu tiên tăng sản lượng thu mua.";
+        recommendation = "[XUẤT SẮC] Cơm dừa già, khô, tỷ lệ dầu rất cao (>22%). Ưu tiên tăng sản lượng thu mua.";
       } else if (avgYieldRate >= 20.0) {
         rating = "GOOD";
         recommendation = "[ĐẠT CHUẨN] Đạt chuẩn định mức xưởng (20-22%). Giữ nguyên giá thu mua.";
@@ -1817,7 +2123,7 @@ export class WorkitService {
         recommendation = "[TRUNG BÌNH] Tỷ lệ dầu ở ngưỡng tối thiểu (18.5-20%). Cần kiểm tra kỹ độ ẩm khi cân.";
       } else {
         rating = "POOR";
-        recommendation = "[CẢNH BÁO] Vỏ dừa nhiều nước hoặc dừa non (<18%). Đàm phán giảm giá thu mua hoặc trừ tỷ lệ nước.";
+        recommendation = "[CẢNH BÁO] Cơm dừa nhiều nước hoặc dừa non (<18%). Đàm phán giảm giá thu mua hoặc trừ tỷ lệ nước.";
       }
 
       return {
@@ -1958,13 +2264,13 @@ export class WorkitService {
       {
         id: "1",
         code: "CP_RAW",
-        name: "Nguyên liệu vỏ dừa thu mua",
+        name: "Nguyên liệu cơm dừa thu mua",
         category: "RAW_MATERIAL",
         actualAmount: effectiveRawCost,
         targetAmount: Math.round(totalCrudeOilKgProduced * (4200 / 0.21)),
         unitRate: totalCrudeOilKgProduced > 0 ? Math.round(effectiveRawCost / totalCrudeOilKgProduced) : 19600,
         targetUnitRate: 20000,
-        description: "Tiền thu mua vỏ dừa từ thương lái + cước xe bốc xếp",
+        description: "Tiền thu mua cơm dừa từ thương lái + cước xe bốc xếp",
         note: `Thu hồi bình quân ${avgYieldRate}% dầu thô`
       },
       {
@@ -2654,10 +2960,10 @@ export class WorkitService {
     const investedBase = Math.max(totalCapexInvested, 1);
     const roiPercentage = Number(((netProfit / investedBase) * 100).toFixed(2));
 
-    // Điểm hòa vốn: Giả định biên đóng góp (Contribution Margin) trên mỗi kg vỏ dừa
-    // Giá bán dầu bình quân ~ 32.500 đ/kg dầu thô, tỷ lệ thu hồi ~ 21.4% => 1 kg vỏ dừa cho ra ~ 6.955 đ doanh thu dầu + bã dừa
-    // Chi phí biến đổi (mua dừa + điện ép) ~ 4.200 + 1.100 = 5.300 đ/kg vỏ dừa
-    // Biên đóng góp trên 1 kg vỏ dừa ~ 1.655 đ/kg
+    // Điểm hòa vốn: Giả định biên đóng góp (Contribution Margin) trên mỗi kg cơm dừa
+    // Giá bán dầu bình quân ~ 32.500 đ/kg dầu thô, tỷ lệ thu hồi ~ 21.4% => 1 kg cơm dừa cho ra ~ 6.955 đ doanh thu dầu + bã dừa
+    // Chi phí biến đổi (mua dừa + điện ép) ~ 4.200 + 1.100 = 5.300 đ/kg cơm dừa
+    // Biên đóng góp trên 1 kg cơm dừa ~ 1.655 đ/kg
     const contributionMarginPerKgRaw = 1655;
     const fixedCostsMonthly = monthlyDepreciationTotal + (costSummary.kpis.overheadCostTotal / 3 || 35000000);
     const breakEvenMonthlyKgRaw = Math.round(fixedCostsMonthly / contributionMarginPerKgRaw);
@@ -2869,6 +3175,16 @@ type MatchReconciliationInput = {
   note?: string;
 };
 
+export type PurchasingAttachmentInput = {
+  fileName: string;
+  originalName: string;
+  fileUrl: string;
+  storageKey?: string;
+  mimeType: string;
+  size: number;
+  fileHash?: string;
+};
+
 export type CreatePurchasingInvoiceInput = {
   docType: "PURCHASE_SLIP" | "VAT_INVOICE";
   voucherNo: string;
@@ -2896,6 +3212,7 @@ export type CreatePurchasingInvoiceInput = {
   createdBy?: string;
   paymentTermDays?: number;
   dueDate?: string;
+  attachments?: PurchasingAttachmentInput[];
 };
 
 

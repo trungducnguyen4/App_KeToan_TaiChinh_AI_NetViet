@@ -114,7 +114,7 @@ export default function CostAccountingScreen() {
 
   const exportBatchesCsv = () => {
     if (!batches.length) return;
-    let csv = "Mã Mẻ Ép,Ngày Sản Xuất,Thương Lái Cung Cấp,Vỏ Dừa Ép (kg),Dầu Dừa Thô (kg),Dầu Dừa Thô (lít),Tỷ Lệ Thu Hồi (%),CP Nguyên Liệu (VND),CP Ép & Lọc (VND),Tổng CP Mẻ (VND),Giá Thành 1 kg Dầu (đ/kg)\n";
+    let csv = "Mã Mẻ Ép,Ngày Sản Xuất,Thương Lái Cung Cấp,Cơm Dừa Ép (kg),Dầu Dừa Thô (kg),Dầu Dừa Thô (lít),Tỷ Lệ Thu Hồi (%),CP Nguyên Liệu (VND),CP Ép & Lọc (VND),Tổng CP Mẻ (VND),Giá Thành 1 kg Dầu (đ/kg)\n";
     batches.forEach((b) => {
       csv += `"${b.batchCode}","${b.batchDate}","${b.supplierName}",${b.rawMaterialKg},${b.crudeOilKg},${b.crudeOilLiters},${b.oilYieldRate},${b.rawMaterialCost},${b.processingCost},${b.totalCost},${b.unitCostPerKg}\n`;
     });
@@ -242,7 +242,7 @@ export default function CostAccountingScreen() {
                   Công thức Giá thành 1 kg Dầu Dừa Thô Thời Gian Thực
                 </strong>
                 <p style={{ margin: "4px 0 0", color: "#14532d", fontSize: 13 }}>
-                  Giá thành = (CP Vỏ dừa thu mua + Điện, Màng lọc, Bảo trì ép/lọc + CP Quản lý xưởng - Thu hồi bán Cám dừa) ÷ Tổng kg Dầu dừa
+                  Giá thành = (CP Cơm dừa thu mua + Điện, Màng lọc, Bảo trì ép/lọc + CP Quản lý xưởng - Thu hồi bán Cám dừa) ÷ Tổng kg Dầu dừa
                 </p>
               </div>
               <button
@@ -393,11 +393,11 @@ export default function CostAccountingScreen() {
                       <th style={{ width: 110 }}>Mã Mẻ</th>
                       <th style={{ width: 95 }}>Ngày Ép</th>
                       <th>Thương lái cung cấp</th>
-                      <th className="text-right" style={{ width: 110 }}>Vỏ dừa ép (kg)</th>
+                      <th className="text-right" style={{ width: 110 }}>Cơm dừa ép (kg)</th>
                       <th className="text-right" style={{ width: 110 }}>Dầu thô (kg)</th>
                       <th className="text-right" style={{ width: 110 }}>Dầu thô (Lít)</th>
                       <th className="text-right" style={{ width: 100 }}>Thu hồi (%)</th>
-                      <th className="text-right" style={{ width: 120 }}>CP Vỏ dừa</th>
+                      <th className="text-right" style={{ width: 120 }}>CP Cơm dừa</th>
                       <th className="text-right" style={{ width: 120 }}>CP Ép/Lọc</th>
                       <th className="text-right" style={{ width: 130 }}>Tổng chi phí</th>
                       <th className="text-right" style={{ width: 120 }}>Giá thành / kg</th>
@@ -495,7 +495,7 @@ export default function CostAccountingScreen() {
                   <strong style={{ fontSize: 14 }}>2. Bảng kê Thu mua & Phiếu Cân</strong>
                 </div>
                 <p style={{ fontSize: 12, color: "var(--muted)", margin: "0 0 12px" }}>
-                  Bảng kê chi tiết từng xe thu mua vỏ dừa từ thương lái (biển số xe, số cân, thành tiền).
+                  Bảng kê chi tiết từng xe thu mua cơm dừa từ thương lái (biển số xe, số cân, thành tiền).
                 </p>
                 <a className="button" style={{ width: "100%", textAlign: "center", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }} href="/modules/purchasing">
                   <AppIcon name="Search" size={15} />
@@ -523,7 +523,7 @@ export default function CostAccountingScreen() {
                   <strong style={{ fontSize: 14 }}>4. Báo cáo Hiệu suất Mẻ Ép</strong>
                 </div>
                 <p style={{ fontSize: 12, color: "var(--muted)", margin: "0 0 12px" }}>
-                  Đo lường định mức thu hồi dầu và xếp hạng chất lượng vỏ dừa từng thương lái.
+                  Đo lường định mức thu hồi dầu và xếp hạng chất lượng cơm dừa từng thương lái.
                 </p>
                 <button type="button" className="button" style={{ width: "100%", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }} onClick={exportBatchesCsv}>
                   <AppIcon name="Download" size={15} />

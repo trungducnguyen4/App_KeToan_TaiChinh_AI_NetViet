@@ -514,7 +514,7 @@ export default function CapitalInvestmentScreen() {
                           </td>
                         </tr>
                         <tr>
-                          <td style={{ paddingLeft: "24px" }}>• Tổng chi phí vận hành (Vỏ dừa + Ép/Lọc + Điện xưởng)</td>
+                          <td style={{ paddingLeft: "24px" }}>• Tổng chi phí vận hành (Cơm dừa + Ép/Lọc + Điện xưởng)</td>
                           <td style={{ textAlign: "right", color: "#dc2626" }}>
                             - {currency.format(metrics.totalOperatingExpense)}
                           </td>
