@@ -519,6 +519,16 @@ export default function PurchasingScreen() {
     const isVat = inv.docType === "VAT_INVOICE" || inv.voucherNo?.startsWith("VAT");
     const isCashSlip = inv.voucherNo?.startsWith("PC-") || inv.costCategory === "OVERHEAD";
     const docTitle = isVat ? "HÓA ĐƠN GIÁ TRỊ GIA TĂNG (ĐẦU VÀO)" : isCashSlip ? "PHIẾU CHI NỘI BỘ" : "PHIẾU CÂN THU MUA CƠM DỪA";
+    const formattedDate = inv.voucherDate ? new Date(inv.voucherDate).toLocaleDateString("vi-VN") : "—";
+    const lineBase = inv.netWeightKg && inv.unitPrice
+      ? Math.round(inv.netWeightKg * inv.unitPrice)
+      : inv.subtotal;
+    const handlingFeeRow = inv.handlingFee && inv.handlingFee > 0
+      ? `<tr><td colspan="3">Phụ phí / Bốc xếp</td><td class="right nowrap">+${inv.handlingFee.toLocaleString("vi-VN")} đ</td></tr>`
+      : "";
+    const vatRow = inv.vatAmount && inv.vatAmount > 0
+      ? `<tr><td colspan="3">Thuế GTGT (${inv.vatRate || 0}%)</td><td class="right nowrap">+${inv.vatAmount.toLocaleString("vi-VN")} đ</td></tr>`
+      : "";
 
     const win = window.open("", "_blank", "width=820,height=700");
     if (!win) {
@@ -532,19 +542,21 @@ export default function PurchasingScreen() {
         <meta charset="utf-8" />
         <title>In chứng từ - ${inv.voucherNo}</title>
         <style>
-          @page { size: A5 landscape; margin: 12mm; }
-          body { font-family: Arial, sans-serif; color: #0f172a; margin: 0; padding: 16px; font-size: 13px; }
-          .header { display: flex; justify-content: space-between; border-bottom: 2px solid #064e3b; padding-bottom: 8px; margin-bottom: 14px; }
-          .company { font-weight: 700; font-size: 14px; color: #064e3b; }
-          .title { text-align: center; font-size: 17px; font-weight: 800; margin: 10px 0 4px; }
-          .sub { text-align: center; font-size: 12px; color: #475569; margin-bottom: 14px; }
-          .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin-bottom: 14px; }
-          table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-          th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; }
-          th { background: #f1f5f9; font-size: 12px; }
+          @page { size: A5 landscape; margin: 10mm; }
+          body { font-family: Arial, sans-serif; color: #0f172a; margin: 0; padding: 14px; font-size: 12.5px; }
+          .header { display: flex; justify-content: space-between; border-bottom: 2px solid #064e3b; padding-bottom: 8px; margin-bottom: 12px; gap: 16px; }
+          .company { font-weight: 700; font-size: 13.5px; color: #064e3b; }
+          .title { text-align: center; font-size: 16px; font-weight: 800; margin: 8px 0 4px; }
+          .sub { text-align: center; font-size: 12px; color: #475569; margin-bottom: 12px; }
+          .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 16px; margin-bottom: 12px; font-size: 12px; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+          th, td { border: 1px solid #cbd5e1; padding: 6px 9px; text-align: left; font-variant-numeric: tabular-nums; }
+          th { background: #f1f5f9; font-size: 11.5px; white-space: nowrap; }
           .right { text-align: right; }
-          .sigs { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin-top: 24px; font-size: 12px; }
-          .sigs div strong { display: block; margin-bottom: 42px; }
+          .nowrap { white-space: nowrap; }
+          .total-row { background: #ecfdf5; font-weight: 800; color: #065f46; }
+          .sigs { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin-top: 20px; font-size: 12px; }
+          .sigs div strong { display: block; margin-bottom: 40px; }
         </style>
       </head>
       <body>
@@ -553,9 +565,9 @@ export default function PurchasingScreen() {
             <div class="company">XƯỞNG THU MUA &amp; ÉP DẦU DỪA BẾN TRE</div>
             <div>Cụm CN Long Định, Châu Thành, Bến Tre • MST: 0318999888</div>
           </div>
-          <div style="text-align:right">
+          <div style="text-align:right; white-space:nowrap;">
             <div><strong>Số CT:</strong> ${inv.voucherNo}</div>
-            <div><strong>Ngày:</strong> ${inv.voucherDate}</div>
+            <div><strong>Ngày:</strong> ${formattedDate}</div>
           </div>
         </div>
         <div class="title">${docTitle}</div>
@@ -570,19 +582,27 @@ export default function PurchasingScreen() {
           <thead>
             <tr>
               <th>Diễn giải</th>
-              <th class="right">Khối lượng (kg)</th>
-              <th class="right">Đơn giá</th>
-              <th class="right">Thành tiền (VNĐ)</th>
+              <th class="right nowrap" style="width:95px;">Khối lượng (kg)</th>
+              <th class="right nowrap" style="width:90px;">Đơn giá</th>
+              <th class="right nowrap" style="width:125px;">Thành tiền (VNĐ)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td>${inv.description || inv.supplierName}</td>
-              <td class="right">${inv.netWeightKg ? inv.netWeightKg.toLocaleString("vi-VN") : "—"}</td>
-              <td class="right">${inv.unitPrice ? inv.unitPrice.toLocaleString("vi-VN") + " đ" : "—"}</td>
-              <td class="right"><strong>${inv.totalAmount.toLocaleString("vi-VN")} đ</strong></td>
+              <td class="right nowrap">${inv.netWeightKg ? inv.netWeightKg.toLocaleString("vi-VN") : "—"}</td>
+              <td class="right nowrap">${inv.unitPrice ? inv.unitPrice.toLocaleString("vi-VN") + " đ" : "—"}</td>
+              <td class="right nowrap">${lineBase.toLocaleString("vi-VN")} đ</td>
             </tr>
+            ${handlingFeeRow}
+            ${vatRow}
           </tbody>
+          <tfoot>
+            <tr class="total-row">
+              <td colspan="3">TỔNG TIỀN THANH TOÁN</td>
+              <td class="right nowrap">${inv.totalAmount.toLocaleString("vi-VN")} đ</td>
+            </tr>
+          </tfoot>
         </table>
         <div class="sigs">
           <div><strong>Người lập phiếu</strong>(Ký, họ tên)</div>
