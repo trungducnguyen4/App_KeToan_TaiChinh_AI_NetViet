@@ -37,8 +37,37 @@ const INITIAL_BATCH_FORM: BatchFormState = {
   processingCost: "6197500",
   overheadCost: "1675000",
   byproductRecovery: "13020000",
-  notes: "Mẻ ép vỏ dừa máy số 2, độ ẩm đạt yêu cầu"
+  notes: "Mẻ ép cơm dừa máy số 2, độ ẩm đạt yêu cầu"
 };
+
+function formatDateVi(dateStr?: string): string {
+  if (!dateStr) return "—";
+  const parts = dateStr.split("-");
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return dateStr;
+}
+
+function parseSupplierName(raw?: string): { name: string; location: string } {
+  if (!raw) return { name: "Thương lái lẻ", location: "Bến Tre" };
+  const cleaned = raw.replace(/^Thương lái\s+/i, "");
+  const match = cleaned.match(/^(.*?)\s*\((.*?)\)$/);
+  if (match) {
+    return { name: match[1].trim(), location: match[2].trim() };
+  }
+  return { name: cleaned, location: "" };
+}
+
+function cleanBatchNotes(notes?: string, yieldRate?: number): string {
+  if (!notes) return "—";
+  let cleaned = notes;
+  if (yieldRate !== undefined) {
+    const formattedYield = yieldRate.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
+    cleaned = cleaned.replace(/19\.26%/g, formattedYield).replace(/19\.25%/g, formattedYield);
+  }
+  return cleaned;
+}
 
 export default function InventoryProductionScreen() {
   const [batches, setBatches] = useState<ProductionBatchRecord[]>([]);
@@ -104,7 +133,7 @@ export default function InventoryProductionScreen() {
   async function handleSubmitBatch(e: React.FormEvent) {
     e.preventDefault();
     if (rawKg <= 0 || oilKg <= 0) {
-      alert("Khối lượng vỏ dừa và dầu thô phải lớn hơn 0");
+      alert("Khối lượng cơm dừa và dầu thô phải lớn hơn 0");
       return;
     }
 
@@ -214,24 +243,24 @@ export default function InventoryProductionScreen() {
             <div className="eyebrow">CÔNG ĐOẠN SẢN XUẤT DẦU DỪA THÔ</div>
             <h2 className="hero-title">Kho & Công đoạn Ép/Lọc Dầu dừa</h2>
             <p className="hero-copy">
-              Ghi nhận sản lượng vỏ dừa đưa vào máy ép, sản lượng dầu dừa thô thu được sau lọc, đo lường tỷ lệ thu hồi (% Yield) và xếp hạng chất lượng nguyên liệu theo từng thương lái.
+              Ghi nhận sản lượng cơm dừa đưa vào máy ép, sản lượng dầu dừa thô thu được sau lọc, đo lường tỷ lệ thu hồi (% Yield) và xếp hạng chất lượng nguyên liệu theo từng thương lái.
             </p>
           </div>
           <div className="sync-panel" style={{ background: "#0f766e" }}>
             <strong style={{ color: "#a7f3d0" }}>{avgYieldRate}% Thu hồi</strong>
             <span>
-              Định mức bình quân toàn xưởng: 1 tấn vỏ dừa ép được {(Number(avgYieldRate) * 10).toFixed(0)} kg dầu dừa thô (~{(Number(avgYieldRate) * 10 / 0.915).toFixed(0)} lít).
+              Định mức bình quân toàn xưởng: 1 tấn cơm dừa ép được {(Number(avgYieldRate) * 10).toFixed(0)} kg dầu dừa thô (~{(Number(avgYieldRate) * 10 / 0.915).toFixed(0)} lít).
             </span>
           </div>
         </section>
 
         {/* KPI Grid */}
         <div className="kpi-grid" style={{ marginBottom: "20px" }}>
-          {/* Card 1: Vỏ dừa đưa vào ép */}
+          {/* Card 1: Cơm dừa đưa vào ép */}
           <article className="kpi-card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "14px 16px" }}>
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <div className="kpi-label" style={{ fontWeight: 600, fontSize: "13px" }}>Vỏ dừa đưa vào ép</div>
+                <div className="kpi-label" style={{ fontWeight: 600, fontSize: "13px" }}>Cơm dừa đưa vào ép</div>
                 <span style={{ fontSize: "11px", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                   {periodBatches.length} mẻ ép
                 </span>
@@ -477,7 +506,7 @@ export default function InventoryProductionScreen() {
                   </div>
 
                   <div className="form-field lg">
-                    <label>Thương lái cung cấp vỏ dừa mẻ này *</label>
+                    <label>Thương lái cung cấp cơm dừa mẻ này *</label>
                     <input
                       type="text"
                       required
@@ -488,7 +517,7 @@ export default function InventoryProductionScreen() {
                   </div>
 
                   <div className="form-field">
-                    <label>Vỏ dừa đưa vào máy ép (kg) *</label>
+                    <label>Cơm dừa đưa vào máy ép (kg) *</label>
                     <input
                       type="number"
                       required
@@ -579,7 +608,7 @@ export default function InventoryProductionScreen() {
                         ) : (
                           <>
                             <AppIcon name="AlertTriangle" size={15} style={{ color: "#dc2626" }} />
-                            <span>Tỷ lệ dầu thấp (Vỏ dừa ẩm/ngâm nước)</span>
+                            <span>Tỷ lệ dầu thấp (Cơm dừa ẩm/ngâm nước)</span>
                           </>
                         )}
                       </span>
@@ -650,84 +679,150 @@ export default function InventoryProductionScreen() {
                 />
               </div>
 
-              <div className="table-scroll" style={{ maxHeight: "calc(100vh - 280px)", minHeight: "360px", overflow: "auto" }}>
+              <div className="table-scroll" style={{ overflowX: "auto", width: "100%" }}>
                 <table className="data-table">
-                  <thead style={{ position: "sticky", top: 0, zIndex: 3, background: "#edf5f2", boxShadow: "0 1px 2px rgba(0,0,0,0.06)" }}>
+                  <thead style={{ background: "#edf5f2", borderBottom: "1px solid #d1fae5" }}>
                     <tr>
-                      <th>Mã mẻ</th>
-                      <th>Ngày ép</th>
-                      <th>Thương lái cấp vỏ</th>
-                      <th style={{ textAlign: "right" }}>Vỏ dừa vào (kg)</th>
-                      <th style={{ textAlign: "right" }}>Dầu thô ra (kg)</th>
-                      <th style={{ textAlign: "right" }}>Thể tích (Lít)</th>
-                      <th style={{ textAlign: "center" }}>Tỷ lệ thu hồi</th>
-                      <th style={{ textAlign: "right" }}>Cám dừa thu hồi (kg)</th>
-                      <th style={{ textAlign: "right" }}>Giá thành (đ/kg)</th>
-                      <th>Ghi chú</th>
+                      <th style={{ width: 140, whiteSpace: "nowrap" }}>Mẻ ép</th>
+                      <th style={{ minWidth: 170 }}>Thương lái</th>
+                      <th style={{ width: 120, textAlign: "right", whiteSpace: "nowrap" }}>Vỏ vào (kg)</th>
+                      <th style={{ width: 140, textAlign: "right", whiteSpace: "nowrap" }}>Dầu thu hồi</th>
+                      <th style={{ width: 125, textAlign: "center", whiteSpace: "nowrap" }}>Tỷ lệ thu hồi</th>
+                      <th style={{ width: 120, textAlign: "right", whiteSpace: "nowrap" }}>Cám dừa (kg)</th>
+                      <th style={{ minWidth: 220, textAlign: "right" }}>Giá thành &amp; Ghi chú</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredBatches.length === 0 ? (
                       <tr>
-                        <td colSpan={10} style={{ textAlign: "center", padding: "32px", color: "var(--muted)" }}>
+                        <td colSpan={7} style={{ textAlign: "center", padding: "32px", color: "var(--muted)" }}>
                           {isLoading ? "Đang tải dữ liệu..." : "Chưa có mẻ ép nào."}
                         </td>
                       </tr>
                     ) : (
-                      pagedBatches.map((b) => (
-                        <tr key={b.id}>
-                          <td>
-                            <strong>{b.batchCode}</strong>
-                          </td>
-                          <td>{b.batchDate}</td>
-                          <td>
-                            <div style={{ fontWeight: 600 }}>{b.supplierName || "Thương lái lẻ"}</div>
-                          </td>
-                          <td style={{ textAlign: "right", fontWeight: 600 }}>
-                            {b.rawMaterialKg.toLocaleString("vi-VN")}
-                          </td>
-                          <td style={{ textAlign: "right", fontWeight: 700, color: "#0284c7" }}>
-                            {b.crudeOilKg.toLocaleString("vi-VN")}
-                          </td>
-                          <td style={{ textAlign: "right", color: "var(--muted)" }}>
-                            {b.crudeOilLiters.toLocaleString("vi-VN")} L
-                          </td>
-                          <td style={{ textAlign: "center" }}>
-                            <span
-                              style={{
-                                display: "inline-block",
-                                padding: "3px 8px",
-                                borderRadius: "12px",
-                                fontSize: "12px",
-                                fontWeight: 700,
-                                background:
-                                  b.oilYieldRate >= 22
-                                    ? "#dcfce7"
-                                    : b.oilYieldRate >= 20
-                                    ? "#e0e7ff"
-                                    : "#fee2e2",
-                                color:
-                                  b.oilYieldRate >= 22
-                                    ? "#15803d"
-                                    : b.oilYieldRate >= 20
-                                    ? "#3730a3"
-                                    : "#b91c1c"
-                              }}
-                            >
-                              {b.oilYieldRate}%
-                            </span>
-                          </td>
-                          <td style={{ textAlign: "right" }}>
-                            {b.byproductKg.toLocaleString("vi-VN")}
-                          </td>
-                          <td style={{ textAlign: "right", fontWeight: 700, color: "#16a34a" }}>
-                            {currency.format(b.unitCostPerKg)}
-                          </td>
-                          <td style={{ fontSize: "12px", color: "var(--muted)", maxWidth: "250px" }}>
-                            {b.notes || "—"}
-                          </td>
-                        </tr>
-                      ))
+                      pagedBatches.map((b) => {
+                        const sup = parseSupplierName(b.supplierName);
+                        const isOverCost = b.oilYieldRate < 20 || b.unitCostPerKg >= 18500;
+                        const formattedYield = b.oilYieldRate.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
+                        const displayNotes = cleanBatchNotes(b.notes, b.oilYieldRate);
+
+                        return (
+                          <tr key={b.id}>
+                            {/* 1. Mẻ ép */}
+                            <td>
+                              <strong style={{ fontFamily: "monospace", fontSize: 13, color: "#0f172a", whiteSpace: "nowrap" }}>
+                                {b.batchCode}
+                              </strong>
+                              <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 2, whiteSpace: "nowrap" }}>
+                                {formatDateVi(b.batchDate)}
+                              </div>
+                            </td>
+
+                            {/* 2. Thương lái */}
+                            <td>
+                              <div style={{ fontWeight: 600, color: "#1e293b", fontSize: 13 }}>
+                                {sup.name}
+                              </div>
+                              {sup.location && (
+                                <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 2 }}>
+                                  {sup.location}
+                                </div>
+                              )}
+                            </td>
+
+                            {/* 3. Vỏ vào (kg) */}
+                            <td style={{ textAlign: "right" }}>
+                              <div style={{ fontWeight: 600, color: "#0f172a", fontSize: 13, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                                {b.rawMaterialKg.toLocaleString("vi-VN")}
+                              </div>
+                            </td>
+
+                            {/* 4. Dầu thu hồi */}
+                            <td style={{ textAlign: "right" }}>
+                              <div style={{ fontWeight: 700, color: "#0f172a", fontSize: 13, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                                {b.crudeOilKg.toLocaleString("vi-VN")} kg
+                              </div>
+                              <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 2, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                                {b.crudeOilLiters.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} L
+                              </div>
+                            </td>
+
+                            {/* 5. Tỷ lệ thu hồi */}
+                            <td style={{ textAlign: "center" }}>
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  padding: "3px 9px",
+                                  borderRadius: 9999,
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  whiteSpace: "nowrap",
+                                  background:
+                                    b.oilYieldRate >= 22
+                                      ? "#dcfce7"
+                                      : b.oilYieldRate >= 20
+                                      ? "#e0f2fe"
+                                      : "#fee2e2",
+                                  color:
+                                    b.oilYieldRate >= 22
+                                      ? "#15803d"
+                                      : b.oilYieldRate >= 20
+                                      ? "#0369a1"
+                                      : "#b91c1c",
+                                  border:
+                                    b.oilYieldRate >= 22
+                                      ? "1px solid #bbf7d0"
+                                      : b.oilYieldRate >= 20
+                                      ? "1px solid #bae6fd"
+                                      : "1px solid #fecaca"
+                                }}
+                              >
+                                {formattedYield}
+                              </span>
+                            </td>
+
+                            {/* 6. Cám dừa (kg) */}
+                            <td style={{ textAlign: "right" }}>
+                              <div style={{ fontWeight: 600, color: "#0f172a", fontSize: 13, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                                {b.byproductKg.toLocaleString("vi-VN")}
+                              </div>
+                            </td>
+
+                            {/* 7. Giá thành & Ghi chú */}
+                            <td style={{ textAlign: "right" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                                <span style={{ fontSize: 11, color: "#64748b" }}>Giá thành:</span>
+                                <span
+                                  style={{
+                                    fontWeight: 700,
+                                    fontSize: 13,
+                                    fontVariantNumeric: "tabular-nums",
+                                    color: isOverCost ? "#dc2626" : "#0f172a"
+                                  }}
+                                >
+                                  {currency.format(b.unitCostPerKg)}/kg
+                                </span>
+                              </div>
+                              <div
+                                title={b.notes || ""}
+                                style={{
+                                  fontSize: 11.5,
+                                  color: "#64748b",
+                                  marginTop: 3,
+                                  textAlign: "left",
+                                  lineHeight: 1.35,
+                                  display: "-webkit-box",
+                                  WebkitLineClamp: 1,
+                                  WebkitBoxOrient: "vertical",
+                                  overflow: "hidden"
+                                }}
+                              >
+                                {displayNotes}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -752,10 +847,10 @@ export default function InventoryProductionScreen() {
               <div>
                 <h3 style={{ fontSize: "16px", fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
                   <AppIcon name="Trophy" size={18} style={{ color: "#c77d14" }} />
-                  Bảng Đánh Giá & Xếp Hạng Chất Lượng Thương Lái Vỏ Dừa
+                  Bảng Đánh Giá & Xếp Hạng Chất Lượng Thương Lái Cơm Dừa
                 </h3>
                 <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
-                  Truy vết tỷ lệ dầu thô ép ra từ vỏ dừa của từng thương lái. Giúp xưởng phát hiện thương lái giao hàng bị ngâm nước ẩm hoặc tỷ lệ dầu thấp để điều chỉnh giá thu mua.
+                  Truy vết tỷ lệ dầu thô ép ra từ cơm dừa của từng thương lái. Giúp xưởng phát hiện thương lái giao hàng bị ngâm nước ẩm hoặc tỷ lệ dầu thấp để điều chỉnh giá thu mua.
                 </p>
               </div>
             </div>
@@ -766,7 +861,7 @@ export default function InventoryProductionScreen() {
                   <th>Hạng</th>
                   <th>Tên Thương lái</th>
                   <th style={{ textAlign: "center" }}>Số mẻ đã ép</th>
-                  <th style={{ textAlign: "right" }}>Tổng vỏ dừa cấp (Tấn)</th>
+                  <th style={{ textAlign: "right" }}>Tổng cơm dừa cấp (Tấn)</th>
                   <th style={{ textAlign: "right" }}>Tổng dầu thô ép ra (Tấn)</th>
                   <th style={{ textAlign: "center" }}>% THU HỒI DẦU (% YIELD)</th>
                   <th style={{ textAlign: "center" }}>Xếp loại chất lượng</th>
@@ -912,7 +1007,7 @@ export default function InventoryProductionScreen() {
                   </span>
                   <span style={{ fontSize: "12px", background: "#ecfdf5", color: "#065f46", padding: "3px 8px", borderRadius: "10px", fontWeight: 700 }}>Kho Nguyên Liệu</span>
                 </div>
-                <h4 style={{ margin: "12px 0 4px", fontSize: "16px", fontWeight: 700 }}>Kho Vỏ Dừa Thô</h4>
+                <h4 style={{ margin: "12px 0 4px", fontSize: "16px", fontWeight: 700 }}>Kho Cơm Dừa Thô</h4>
                 <div style={{ fontSize: "24px", fontWeight: 800, color: "#0f7bbf", margin: "8px 0" }}>
                   18.50 Tấn
                 </div>

@@ -266,7 +266,7 @@ export const TwoSalesDonutCharts: React.FC<TwoDonutChartsProps> = ({
 }) => {
   const oilSlices: DonutSlice[] = [
     {
-      name: "Dầu dừa thô",
+      name: "Dầu thô",
       amount: crudeOilAmount,
       quantity: crudeOilQty,
       unit: "kg",
@@ -274,7 +274,7 @@ export const TwoSalesDonutCharts: React.FC<TwoDonutChartsProps> = ({
       filterValue: "CRUDE_OIL"
     },
     {
-      name: "Dầu dừa lọc",
+      name: "Dầu lọc",
       amount: filteredOilAmount,
       quantity: filteredOilQty,
       unit: "kg",

@@ -34,7 +34,7 @@ export default function InputEInvoiceScreen() {
             <div className="eyebrow">Hóa đơn điện tử</div>
             <h2 className="hero-title">{inputEInvoiceScreen.title}</h2>
             <p className="hero-copy">
-              Nhập nhanh hóa đơn GTGT đầu vào, phiếu cân mua vỏ dừa từ thương lái và hóa đơn chi phí sản xuất (điện, màng lọc, bảo trì).
+              Nhập nhanh hóa đơn GTGT đầu vào, phiếu cân mua cơm dừa từ thương lái và hóa đơn chi phí sản xuất (điện, màng lọc, bảo trì).
             </p>
             <div className="hero-actions">
               <button className="button primary" type="button">

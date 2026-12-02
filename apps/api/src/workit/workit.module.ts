@@ -8,6 +8,7 @@ import { ModulesController } from "./modules.controller";
 import { ProductionController } from "./production.controller";
 import { PurchasingController } from "./purchasing.controller";
 import { SalesController } from "./sales.controller";
+import { SuppliersController } from "./suppliers.controller";
 import { SyncController } from "./sync.controller";
 import { TaxLookupController } from "./tax-lookup.controller";
 import { VouchersController } from "./vouchers.controller";
@@ -20,6 +21,7 @@ import { WorkitService } from "./workit.service";
     PurchasingController,
     ProductionController,
     SalesController,
+    SuppliersController,
     CostAccountingController,
     CashController,
     CapitalController,

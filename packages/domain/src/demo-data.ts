@@ -155,9 +155,9 @@ export const cashVouchers: VoucherRecord[] = [
     paymentChannel: "cash",
     cashBookCode: "TM-01",
     counterpartyCode: "NCC-MINH",
-    counterpartyName: "Nhà cung cấp vỏ dừa Minh Long",
+    counterpartyName: "Nhà cung cấp cơm dừa Minh Long",
     referenceInvoiceNo: "MH-26070005",
-    content: "Chi tiền mặt thanh toán hóa đơn mua vỏ dừa",
+    content: "Chi tiền mặt thanh toán hóa đơn mua cơm dừa",
     amount: 18000000,
     matchedAmount: 0,
     reconciliationStatus: "unmatched",
@@ -172,7 +172,7 @@ export const cashVouchers: VoucherRecord[] = [
         creditAccount: "1111",
         creditDimension1: "TM-01",
         amount: 18000000,
-        description: "Chi tiền mặt trả thương lái vỏ dừa"
+        description: "Chi tiền mặt trả thương lái cơm dừa"
       }
     ]
   },
@@ -202,7 +202,7 @@ export const cashVouchers: VoucherRecord[] = [
         creditAccount: "1121",
         creditDimension1: "VCB-001",
         amount: 62000000,
-        description: "Chuyển khoản thanh toán tiền vỏ dừa cho NCC"
+        description: "Chuyển khoản thanh toán tiền cơm dừa cho NCC"
       }
     ]
   },

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import type { CostCategory, DocType, ProcessStage, AllocationMode, PurchasingInvoiceItem } from "@domain/types";
+import { useEffect, useRef, useState } from "react";
+import type { CostCategory, DocType, ProcessStage, AllocationMode, PurchasingInvoiceItem, PurchasingAttachmentItem, TraderSupplierItem, TraderType } from "@domain/types";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
 import { fetchApi, postApi } from "../lib/api";
@@ -61,7 +61,7 @@ const INITIAL_FORM: FormState = {
   vatRate: "0",
   vatAmount: "0",
   totalAmount: "53500000",
-  description: "Thu mua vỏ dừa tươi xe 71C-123.45 từ thương lái Ba Dừa Bến Tre",
+  description: "Thu mua cơm dừa tươi xe 71C-123.45 từ thương lái Ba Dừa Bến Tre",
   attachmentFileName: ""
 };
 
@@ -79,6 +79,35 @@ export default function PurchasingScreen() {
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const [isCheckingDuplicate, setIsCheckingDuplicate] = useState(false);
 
+  // Trader classification (Mối quen vs Mối vãng lai) + Zalo
+  const [suppliersList, setSuppliersList] = useState<TraderSupplierItem[]>([]);
+  const [traderMode, setTraderMode] = useState<"REGULAR" | "WALK_IN">("REGULAR");
+  const [walkInPhone, setWalkInPhone] = useState("");
+
+  // Real File Upload state
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [fileUploadError, setFileUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Detail & Preview Modals
+  const [detailInvoice, setDetailInvoice] = useState<PurchasingInvoiceItem | null>(null);
+  const [drawerEditMode, setDrawerEditMode] = useState(false);
+  const [drawerEditForm, setDrawerEditForm] = useState({
+    supplierName: "",
+    voucherDate: "",
+    costCategory: "RAW_MATERIAL" as CostCategory,
+    allocationMode: "BATCH" as AllocationMode,
+    netWeightKg: "",
+    unitPrice: "",
+    totalAmount: "",
+    description: ""
+  });
+  const [drawerUploading, setDrawerUploading] = useState(false);
+  const [drawerSaving, setDrawerSaving] = useState(false);
+  const drawerFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [previewFile, setPreviewFile] = useState<{ url: string; name: string; mimeType: string; isObjectUrl?: boolean } | null>(null);
+
   // Period and Pagination state
   const [period, setPeriod] = useState<PeriodFilterValue>("3M");
   const [currentPage, setCurrentPage] = useState(1);
@@ -89,6 +118,20 @@ export default function PurchasingScreen() {
   const [filterDocType, setFilterDocType] = useState<string>("ALL");
   const [filterCostCategory, setFilterCostCategory] = useState<string>("ALL");
   const [filterPaymentStatus, setFilterPaymentStatus] = useState<string>("ALL");
+
+  async function loadSuppliersList() {
+    try {
+      const data = await fetchApi<TraderSupplierItem[]>("/suppliers");
+      setSuppliersList(Array.isArray(data) ? data : []);
+    } catch {}
+  }
+
+  function normalizeZaloPhone(phone?: string): string {
+    if (!phone) return "";
+    const digits = phone.replace(/[^0-9]/g, "");
+    if (digits.startsWith("84") && digits.length >= 10) return "0" + digits.slice(2);
+    return digits;
+  }
 
   // Load invoices
   async function loadInvoices() {
@@ -117,6 +160,7 @@ export default function PurchasingScreen() {
 
   useEffect(() => {
     loadInvoices();
+    loadSuppliersList();
   }, []);
 
   // Debounced duplicate check
@@ -201,7 +245,7 @@ export default function PurchasingScreen() {
           if (prev.supplierName.includes("Ba Dừa") || !prev.supplierName) {
             next.supplierName = "Nhà hàng Sông Quê (Tiếp khách)";
           }
-          if (prev.description.includes("Thu mua vỏ dừa") || !prev.description) {
+          if (prev.description.includes("Thu mua cơm dừa") || !prev.description) {
             next.description = "Cơm trưa tiếp đoàn thương lái Bến Tre & đối tác vận chuyển";
           }
           next.totalAmount = prev.totalAmount === "53500000" ? "1200000" : prev.totalAmount;
@@ -234,7 +278,7 @@ export default function PurchasingScreen() {
           next.handlingFee = "1000000";
           next.subtotal = "52500000";
           next.totalAmount = "53500000";
-          next.description = "Thu mua vỏ dừa tươi xe 71C-123.45 từ thương lái Ba Dừa Bến Tre";
+          next.description = "Thu mua cơm dừa tươi xe 71C-123.45 từ thương lái Ba Dừa Bến Tre";
         }
       }
 
@@ -313,6 +357,478 @@ export default function PurchasingScreen() {
     setFeedback(null);
   }
 
+  function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function handleAddFiles(fileList: FileList | File[] | null) {
+    if (!fileList || fileList.length === 0) return;
+    setFileUploadError(null);
+
+    const allowedExts = [".pdf", ".xml", ".jpg", ".jpeg", ".png", ".webp"];
+    const maxBytes = 10 * 1024 * 1024;
+    const incoming = Array.from(fileList);
+    const nextFiles = [...selectedFiles];
+
+    for (const file of incoming) {
+      const lower = file.name.toLowerCase();
+      const hasValidExt = allowedExts.some((ext) => lower.endsWith(ext));
+      if (!hasValidExt) {
+        setFileUploadError(`Tệp "${file.name}" sai định dạng. Chỉ chấp nhận: .pdf, .xml, .jpg, .jpeg, .png, .webp`);
+        return;
+      }
+      if (file.size > maxBytes) {
+        setFileUploadError(`Tệp "${file.name}" vượt quá dung lượng tối đa 10MB.`);
+        return;
+      }
+      if (nextFiles.length >= 3) {
+        setFileUploadError("Chỉ được đính kèm tối đa 3 tệp cho mỗi chứng từ.");
+        return;
+      }
+      if (!nextFiles.some((f) => f.name === file.name && f.size === file.size)) {
+        nextFiles.push(file);
+      }
+    }
+
+    setSelectedFiles(nextFiles);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  function handleRemoveSelectedFile(index: number) {
+    setSelectedFiles((prev) => prev.filter((_, idx) => idx !== index));
+    setFileUploadError(null);
+  }
+
+  function resetAttachments() {
+    setSelectedFiles([]);
+    setFileUploadError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  function openDetailDrawer(inv: PurchasingInvoiceItem) {
+    setDetailInvoice(inv);
+    setDrawerEditMode(false);
+    setDrawerEditForm({
+      supplierName: inv.supplierName || "",
+      voucherDate: inv.voucherDate || "",
+      costCategory: inv.costCategory || "RAW_MATERIAL",
+      allocationMode: inv.allocationMode || "BATCH",
+      netWeightKg: inv.netWeightKg ? String(inv.netWeightKg) : "",
+      unitPrice: inv.unitPrice ? String(inv.unitPrice) : "",
+      totalAmount: String(inv.totalAmount || 0),
+      description: inv.description || ""
+    });
+  }
+
+  async function handleDrawerUploadMore(fileList: FileList | null) {
+    if (!detailInvoice || !fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    const allowedExts = [".pdf", ".xml", ".jpg", ".jpeg", ".png", ".webp"];
+    for (const f of files) {
+      const lower = f.name.toLowerCase();
+      if (!allowedExts.some((ext) => lower.endsWith(ext))) {
+        alert(`Tệp "${f.name}" sai định dạng. Chỉ chấp nhận: .pdf, .xml, .jpg, .jpeg, .png, .webp`);
+        return;
+      }
+      if (f.size > 10 * 1024 * 1024) {
+        alert(`Tệp "${f.name}" vượt quá 10MB.`);
+        return;
+      }
+    }
+
+    try {
+      setDrawerUploading(true);
+      const fd = new FormData();
+      for (const f of files) fd.append("files", f);
+      const res = await fetch(`http://localhost:4000/api/purchasing/invoices/${detailInvoice.id}/attachments`, {
+        method: "POST",
+        body: fd
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Lỗi tải thêm tệp.");
+      }
+      const data = await res.json();
+      const added = Array.isArray(data.attachments) ? data.attachments : [];
+      const updatedInv = {
+        ...detailInvoice,
+        attachments: [...(detailInvoice.attachments || []), ...added]
+      };
+      setDetailInvoice(updatedInv);
+      await loadInvoices();
+    } catch (err: any) {
+      alert(err.message || "Lỗi tải thêm tệp.");
+    } finally {
+      setDrawerUploading(false);
+      if (drawerFileInputRef.current) drawerFileInputRef.current.value = "";
+    }
+  }
+
+  async function handleSaveDrawerEdit() {
+    if (!detailInvoice) return;
+    try {
+      setDrawerSaving(true);
+      const res = await fetch(`http://localhost:4000/api/purchasing/invoices/${detailInvoice.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          supplierName: drawerEditForm.supplierName,
+          voucherDate: drawerEditForm.voucherDate,
+          costCategory: drawerEditForm.costCategory,
+          allocationMode: drawerEditForm.allocationMode,
+          netWeightKg: drawerEditForm.netWeightKg ? Number(drawerEditForm.netWeightKg) : undefined,
+          unitPrice: drawerEditForm.unitPrice ? Number(drawerEditForm.unitPrice) : undefined,
+          totalAmount: Number(drawerEditForm.totalAmount) || 0,
+          description: drawerEditForm.description
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Lỗi cập nhật chứng từ.");
+      }
+      setDrawerEditMode(false);
+      await loadInvoices();
+      setDetailInvoice((prev) =>
+        prev
+          ? {
+              ...prev,
+              supplierName: drawerEditForm.supplierName,
+              voucherDate: drawerEditForm.voucherDate,
+              costCategory: drawerEditForm.costCategory,
+              allocationMode: drawerEditForm.allocationMode,
+              netWeightKg: drawerEditForm.netWeightKg ? Number(drawerEditForm.netWeightKg) : prev.netWeightKg,
+              unitPrice: drawerEditForm.unitPrice ? Number(drawerEditForm.unitPrice) : prev.unitPrice,
+              totalAmount: Number(drawerEditForm.totalAmount) || prev.totalAmount,
+              description: drawerEditForm.description
+            }
+          : null
+      );
+    } catch (err: any) {
+      alert(err.message || "Lỗi cập nhật chứng từ.");
+    } finally {
+      setDrawerSaving(false);
+    }
+  }
+
+  async function handleDeleteInvoice(inv: PurchasingInvoiceItem) {
+    if (!confirm(`Bạn có chắc chắn muốn XÓA chứng từ ${inv.voucherNo} (${inv.supplierName})? Hành động này không thể hoàn tác.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`http://localhost:4000/api/purchasing/invoices/${inv.id}`, {
+        method: "DELETE"
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Lỗi khi xóa chứng từ.");
+      }
+      setDetailInvoice(null);
+      await loadInvoices();
+    } catch (err: any) {
+      alert(err.message || "Lỗi khi xóa chứng từ.");
+    }
+  }
+
+  function handlePrintVoucher(inv: PurchasingInvoiceItem) {
+    const isVat = inv.docType === "VAT_INVOICE" || inv.voucherNo?.startsWith("VAT");
+    const isCashSlip = inv.voucherNo?.startsWith("PC-") || inv.costCategory === "OVERHEAD";
+    const docTitle = isVat ? "HÓA ĐƠN GIÁ TRỊ GIA TĂNG (ĐẦU VÀO)" : isCashSlip ? "PHIẾU CHI NỘI BỘ" : "PHIẾU CÂN THU MUA CƠM DỪA";
+    const formattedDate = inv.voucherDate ? new Date(inv.voucherDate).toLocaleDateString("vi-VN") : "—";
+    const lineBase = inv.netWeightKg && inv.unitPrice
+      ? Math.round(inv.netWeightKg * inv.unitPrice)
+      : inv.subtotal;
+    const handlingFeeRow = inv.handlingFee && inv.handlingFee > 0
+      ? `<tr><td colspan="3">Phụ phí / Bốc xếp</td><td class="right nowrap">+${inv.handlingFee.toLocaleString("vi-VN")} đ</td></tr>`
+      : "";
+    const vatRow = inv.vatAmount && inv.vatAmount > 0
+      ? `<tr><td colspan="3">Thuế GTGT (${inv.vatRate || 0}%)</td><td class="right nowrap">+${inv.vatAmount.toLocaleString("vi-VN")} đ</td></tr>`
+      : "";
+
+    const win = window.open("", "_blank", "width=820,height=700");
+    if (!win) {
+      alert("Trình duyệt đã chặn cửa sổ in. Vui lòng cho phép pop-up.");
+      return;
+    }
+    win.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>In chứng từ - ${inv.voucherNo}</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+        <style>
+          @page { size: A5 landscape; margin: 10mm; }
+          body { font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 14px; font-size: 12.5px; line-height: 1.45; }
+          .header { display: flex; justify-content: space-between; border-bottom: 2px solid #064e3b; padding-bottom: 8px; margin-bottom: 12px; gap: 16px; }
+          .company { font-weight: 700; font-size: 13.5px; color: #064e3b; }
+          .title { text-align: center; font-size: 16px; font-weight: 800; margin: 8px 0 4px; }
+          .sub { text-align: center; font-size: 12px; color: #475569; margin-bottom: 12px; }
+          .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 16px; margin-bottom: 12px; font-size: 12px; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+          th, td { border: 1px solid #cbd5e1; padding: 6px 9px; text-align: left; font-variant-numeric: tabular-nums; }
+          th { background: #f1f5f9; font-size: 11.5px; white-space: nowrap; }
+          .right { text-align: right; }
+          .nowrap { white-space: nowrap; }
+          .total-row { background: #ecfdf5; font-weight: 800; color: #065f46; }
+          .sigs { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin-top: 20px; font-size: 12px; }
+          .sigs div strong { display: block; margin-bottom: 40px; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div>
+            <div class="company">XƯỞNG THU MUA &amp; ÉP DẦU DỪA BẾN TRE</div>
+            <div>Cụm CN Long Định, Châu Thành, Bến Tre • MST: 0318999888</div>
+          </div>
+          <div style="text-align:right; white-space:nowrap;">
+            <div><strong>Số CT:</strong> ${inv.voucherNo}</div>
+            <div><strong>Ngày:</strong> ${formattedDate}</div>
+          </div>
+        </div>
+        <div class="title">${docTitle}</div>
+        <div class="sub">Trạng thái: ${inv.paymentStatus === "PAID" ? "Đã thanh toán" : "Chưa thanh toán"}</div>
+        <div class="grid">
+          <div><strong>Đối tác / Thương lái:</strong> ${inv.supplierName}</div>
+          <div><strong>Biển số xe:</strong> ${inv.vehiclePlate || "—"}</div>
+          <div><strong>Phân loại:</strong> ${inv.costCategory === "RAW_MATERIAL" ? "Nguyên liệu (Cơm dừa)" : inv.costCategory === "PROCESSING" ? "Chi phí vận hành" : "Chi phí phát sinh"}</div>
+          <div><strong>Phân bổ:</strong> ${inv.allocationMode === "BATCH" ? "Theo mẻ ép" : "Theo tháng"} ${inv.batchCode ? "(" + inv.batchCode + ")" : ""}</div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Diễn giải</th>
+              <th class="right nowrap" style="width:95px;">Khối lượng (kg)</th>
+              <th class="right nowrap" style="width:90px;">Đơn giá</th>
+              <th class="right nowrap" style="width:125px;">Thành tiền (VNĐ)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>${inv.description || inv.supplierName}</td>
+              <td class="right nowrap">${inv.netWeightKg ? inv.netWeightKg.toLocaleString("vi-VN") : "—"}</td>
+              <td class="right nowrap">${inv.unitPrice ? inv.unitPrice.toLocaleString("vi-VN") + " đ" : "—"}</td>
+              <td class="right nowrap">${lineBase.toLocaleString("vi-VN")} đ</td>
+            </tr>
+            ${handlingFeeRow}
+            ${vatRow}
+          </tbody>
+          <tfoot>
+            <tr class="total-row">
+              <td colspan="3">TỔNG TIỀN THANH TOÁN</td>
+              <td class="right nowrap">${inv.totalAmount.toLocaleString("vi-VN")} đ</td>
+            </tr>
+          </tfoot>
+        </table>
+        <div class="sigs">
+          <div><strong>Người lập phiếu</strong>(Ký, họ tên)</div>
+          <div><strong>Thương lái / Người giao</strong>(Ký, họ tên)</div>
+          <div><strong>Kế toán trưởng</strong>(Ký, họ tên)</div>
+        </div>
+        <script>
+          window.onload = function() {
+            if (document.fonts && document.fonts.ready) {
+              document.fonts.ready.then(function() { window.print(); });
+            } else {
+              window.print();
+            }
+          };
+        </script>
+      </body>
+      </html>
+    `);
+    win.document.close();
+  }
+
+  function openFilePreview(fileOrAtt: File | PurchasingAttachmentItem) {
+    if (fileOrAtt instanceof File) {
+      const url = URL.createObjectURL(fileOrAtt);
+      setPreviewFile({ url, name: fileOrAtt.name, mimeType: fileOrAtt.type, isObjectUrl: true });
+    } else {
+      setPreviewFile({ url: fileOrAtt.fileUrl, name: fileOrAtt.originalName, mimeType: fileOrAtt.mimeType, isObjectUrl: false });
+    }
+  }
+
+  function closeFilePreview() {
+    if (previewFile?.isObjectUrl) {
+      URL.revokeObjectURL(previewFile.url);
+    }
+    setPreviewFile(null);
+  }
+
+  function renderAttachmentUploadField(spanClass = "form-field span-12") {
+    return (
+      <div className={spanClass}>
+        <label>Tệp PDF / XML / Ảnh đính kèm (tối đa 3 tệp, ≤ 10MB/tệp)</label>
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDraggingFiles(true);
+          }}
+          onDragLeave={() => setIsDraggingFiles(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDraggingFiles(false);
+            handleAddFiles(e.dataTransfer.files);
+          }}
+          onClick={() => fileInputRef.current?.click()}
+          style={{
+            border: isDraggingFiles ? "2px dashed #059669" : "1.5px dashed #cbd5e1",
+            borderRadius: "8px",
+            padding: "12px 14px",
+            background: isDraggingFiles ? "#ecfdf5" : "#f8fafc",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+            transition: "all 0.15s ease"
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: "8px",
+                background: "#dcfce7",
+                color: "#059669",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0
+              }}
+            >
+              <AppIcon name="Upload" size={16} />
+            </div>
+            <div>
+              <div style={{ fontSize: "13px", fontWeight: 600, color: "#0f172a" }}>
+                Kéo thả tệp vào đây hoặc bấm Chọn tệp
+              </div>
+              <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                Hỗ trợ: .pdf, .xml, .jpg, .jpeg, .png, .webp (Tối đa 3 tệp)
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              fileInputRef.current?.click();
+            }}
+            style={{
+              padding: "6px 12px",
+              fontSize: "12px",
+              fontWeight: 600,
+              background: "#ffffff",
+              border: "1px solid #cbd5e1",
+              color: "#0f172a"
+            }}
+          >
+            Chọn tệp ({selectedFiles.length}/3)
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".pdf,.xml,.jpg,.jpeg,.png,.webp"
+            onChange={(e) => handleAddFiles(e.target.files)}
+            style={{ display: "none" }}
+          />
+        </div>
+
+        {fileUploadError && (
+          <div style={{ marginTop: "6px", fontSize: "12px", color: "#dc2626", fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
+            <AppIcon name="AlertTriangle" size={13} />
+            {fileUploadError}
+          </div>
+        )}
+
+        {selectedFiles.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "8px" }}>
+            {selectedFiles.map((file, idx) => {
+              const lower = file.name.toLowerCase();
+              const canPreview = lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp");
+              return (
+                <div
+                  key={`${file.name}-${file.size}-${idx}`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "5px 10px",
+                    borderRadius: "6px",
+                    background: "#ffffff",
+                    border: "1px solid #cbd5e1",
+                    fontSize: "12px"
+                  }}
+                >
+                  <AppIcon name="Paperclip" size={13} style={{ color: "#059669" }} />
+                  <span style={{ fontWeight: 600, color: "#0f172a", maxWidth: "180px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {file.name}
+                  </span>
+                  <span style={{ fontSize: "11px", color: "#64748b" }}>
+                    ({formatFileSize(file.size)})
+                  </span>
+                  {canPreview && (
+                    <button
+                      type="button"
+                      onClick={() => openFilePreview(file)}
+                      title="Xem trước tệp"
+                      style={{
+                        border: "none",
+                        background: "#f1f5f9",
+                        color: "#0369a1",
+                        borderRadius: "4px",
+                        padding: "2px 6px",
+                        fontSize: "11px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px"
+                      }}
+                    >
+                      <AppIcon name="Eye" size={11} />
+                      Xem
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveSelectedFile(idx)}
+                    title="Xóa tệp"
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "#dc2626",
+                      cursor: "pointer",
+                      padding: "2px",
+                      display: "inline-flex",
+                      alignItems: "center"
+                    }}
+                  >
+                    <AppIcon name="X" size={13} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // Submit invoice
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -334,6 +850,8 @@ export default function PurchasingScreen() {
         voucherDate: form.voucherDate,
         supplierName: form.supplierName.trim(),
         supplierCode: form.supplierCode.trim() || undefined,
+        traderType: isRaw ? traderMode : "VENDOR",
+        supplierPhone: isRaw && traderMode === "WALK_IN" && walkInPhone.trim() ? walkInPhone.trim() : undefined,
         taxCode: form.taxCode.trim() || undefined,
         invoiceSeries: form.invoiceSeries.trim() || undefined,
         invoiceTemplate: form.invoiceTemplate.trim() || undefined,
@@ -354,7 +872,34 @@ export default function PurchasingScreen() {
         description: form.description.trim() || undefined
       };
 
-      await postApi("/purchasing/invoices", payload);
+      let uploadedAttachments: PurchasingAttachmentItem[] = [];
+      if (selectedFiles.length > 0) {
+        const fd = new FormData();
+        for (const f of selectedFiles) {
+          fd.append("files", f);
+        }
+        fd.append("voucherNo", form.voucherNo.trim());
+        fd.append("voucherDate", form.voucherDate);
+        fd.append("docType", form.docType);
+        fd.append("costCategory", form.costCategory);
+
+        const uploadRes = await fetch("http://localhost:4000/api/purchasing/upload", {
+          method: "POST",
+          body: fd
+        });
+        if (!uploadRes.ok) {
+          const errJson = await uploadRes.json().catch(() => ({}));
+          throw new Error(errJson.message || "Lỗi khi tải tệp đính kèm lên máy chủ.");
+        }
+        const uploadData = await uploadRes.json();
+        uploadedAttachments = Array.isArray(uploadData.files) ? uploadData.files : [];
+      }
+
+      await postApi("/purchasing/invoices", {
+        ...payload,
+        attachments: uploadedAttachments
+      });
+      resetAttachments();
       setFeedback({
         type: "success",
         message: `Đã lưu thành công ${form.docType === "PURCHASE_SLIP" ? "phiếu cân" : "hóa đơn"} số ${form.voucherNo} vào CSDL nội bộ!`
@@ -362,6 +907,7 @@ export default function PurchasingScreen() {
 
       // Reload list
       await loadInvoices();
+      await loadSuppliersList();
 
       // Reset voucherNo for next entry
       if (form.docType === "PURCHASE_SLIP") {
@@ -460,15 +1006,15 @@ export default function PurchasingScreen() {
         <section className="hero-panel">
           <div>
             <div className="eyebrow">XƯỞNG ÉP DẦU DỪA</div>
-            <h2 className="hero-title">Hóa đơn Đầu vào & Thu mua vỏ dừa</h2>
+            <h2 className="hero-title">Hóa đơn Đầu vào & Thu mua cơm dừa</h2>
             <p className="hero-copy">
-              Nhập nhanh phiếu cân thu mua vỏ dừa từ thương lái (không VAT) và hóa đơn chi phí có VAT (điện, màng lọc, bảo trì, bao bì). Tự động phân loại chi phí & chống nhập trùng.
+              Nhập nhanh phiếu cân thu mua cơm dừa từ thương lái (không VAT) và hóa đơn chi phí có VAT (điện, màng lọc, bảo trì, bao bì). Tự động phân loại chi phí & chống nhập trùng.
             </p>
           </div>
           <div className="sync-panel" style={{ background: "#134e4a" }}>
             <strong style={{ color: "#34d399" }}>{filteredInvoices.length} chứng từ</strong>
             <span>
-              Đã ghi nhận {totalRawWeightTons.toFixed(1)} tấn vỏ dừa nguyên liệu trong kỳ ({period}).
+              Đã ghi nhận {totalRawWeightTons.toFixed(1)} tấn cơm dừa nguyên liệu trong kỳ ({period}).
             </span>
           </div>
         </section>
@@ -481,7 +1027,7 @@ export default function PurchasingScreen() {
             <div className="kpi-delta">Toàn bộ đầu vào kỳ này</div>
           </article>
           <article className="kpi-card">
-            <div className="kpi-label">Vỏ dừa nhập xưởng</div>
+            <div className="kpi-label">Cơm dừa nhập xưởng</div>
             <div className="kpi-value" style={{ color: "#0f7bbf" }}>{totalRawWeightTons.toFixed(2)} Tấn</div>
             <div className="kpi-delta">Nguyên liệu cho các mẻ ép</div>
           </article>
@@ -512,7 +1058,7 @@ export default function PurchasingScreen() {
                   : form.costCategory === "PROCESSING"
                   ? "Chi phí vận hành xưởng (Nhân công, CSVC, điện nước)"
                   : form.docType === "PURCHASE_SLIP"
-                  ? "Phiếu cân thu mua vỏ dừa (Thương lái)"
+                  ? "Phiếu cân thu mua cơm dừa (Thương lái)"
                   : "Hóa đơn Chi phí có VAT"}
               </h3>
               <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
@@ -535,7 +1081,7 @@ export default function PurchasingScreen() {
                 style={{ fontSize: "13px", padding: "6px 14px", height: "auto", display: "inline-flex", alignItems: "center", gap: 6 }}
               >
                 <AppIcon name="Scale" size={15} />
-                Phiếu cân vỏ dừa / Chi nội bộ
+                Phiếu cân cơm dừa / Chi nội bộ
               </button>
               <button
                 type="button"
@@ -742,28 +1288,161 @@ export default function PurchasingScreen() {
               </div>
 
               <div className="form-field span-6">
-                <label>
-                  {form.costCategory === "OVERHEAD"
-                    ? "Chi cho ai / Người nhận tiền / Đơn vị *"
-                    : form.costCategory === "PROCESSING"
-                    ? "Đơn vị cung ứng / Nhân sự vận hành *"
-                    : form.docType === "PURCHASE_SLIP"
-                    ? "Tên Thương lái *"
-                    : "Tên Nhà cung cấp *"}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.supplierName}
-                  onChange={(e) => handleFormChange({ supplierName: e.target.value })}
-                  placeholder={
-                    form.costCategory === "OVERHEAD"
-                      ? "VD: Nhà hàng Sông Quê (Tiếp thương lái), Anh Bảy thợ điện..."
-                      : form.docType === "PURCHASE_SLIP"
-                      ? "Thương lái Ba Dừa / Cty Điện Lực..."
-                      : "Công ty Thiết Bị Công Nghiệp Miền Nam..."
-                  }
-                />
+                {form.costCategory === "RAW_MATERIAL" && form.docType === "PURCHASE_SLIP" ? (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                      <label style={{ margin: 0 }}>Thương lái cấp cơm dừa *</label>
+                      <div style={{ display: "inline-flex", background: "#f1f5f9", borderRadius: 6, padding: 2, border: "1px solid #e2e8f0" }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTraderMode("REGULAR");
+                            const firstReg = suppliersList.find((s) => s.traderType === "REGULAR");
+                            if (firstReg) {
+                              handleFormChange({
+                                supplierName: firstReg.name,
+                                supplierCode: firstReg.code,
+                                vehiclePlate: firstReg.vehiclePlate || form.vehiclePlate
+                              });
+                            }
+                          }}
+                          style={{
+                            border: "none",
+                            borderRadius: 4,
+                            padding: "2px 8px",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            background: traderMode === "REGULAR" ? "#059669" : "transparent",
+                            color: traderMode === "REGULAR" ? "#ffffff" : "#475569"
+                          }}
+                        >
+                          Mối quen
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTraderMode("WALK_IN");
+                            handleFormChange({ supplierName: "", supplierCode: "", vehiclePlate: "" });
+                          }}
+                          style={{
+                            border: "none",
+                            borderRadius: 4,
+                            padding: "2px 8px",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            background: traderMode === "WALK_IN" ? "#d97706" : "transparent",
+                            color: traderMode === "WALK_IN" ? "#ffffff" : "#475569"
+                          }}
+                        >
+                          Mối vãng lai
+                        </button>
+                      </div>
+                    </div>
+
+                    {traderMode === "REGULAR" ? (
+                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <select
+                          value={form.supplierName}
+                          onChange={(e) => {
+                            const selected = suppliersList.find((s) => s.name === e.target.value);
+                            handleFormChange({
+                              supplierName: e.target.value,
+                              supplierCode: selected?.code || "",
+                              vehiclePlate: selected?.vehiclePlate || form.vehiclePlate
+                            });
+                          }}
+                          style={{ flex: 1, fontWeight: 600 }}
+                        >
+                          {suppliersList.filter((s) => s.traderType === "REGULAR").length === 0 ? (
+                            <option value={form.supplierName}>{form.supplierName}</option>
+                          ) : (
+                            suppliersList
+                              .filter((s) => s.traderType === "REGULAR")
+                              .map((s) => (
+                                <option key={s.id} value={s.name}>
+                                  {s.name} {s.phone ? `(${s.phone})` : ""}
+                                </option>
+                              ))
+                          )}
+                        </select>
+                        {(() => {
+                          const activeSup = suppliersList.find((s) => s.name === form.supplierName);
+                          const zalo = normalizeZaloPhone(activeSup?.phone);
+                          if (!zalo) return null;
+                          return (
+                            <a
+                              href={`https://zalo.me/${zalo}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={`Gọi Zalo ${activeSup?.phone}`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                height: 38,
+                                padding: "0 11px",
+                                borderRadius: 6,
+                                background: "#0068FF",
+                                color: "#ffffff",
+                                fontSize: 12,
+                                fontWeight: 700,
+                                whiteSpace: "nowrap",
+                                textDecoration: "none",
+                                flexShrink: 0
+                              }}
+                            >
+                              <AppIcon name="PhoneCall" size={13} />
+                              Zalo
+                            </a>
+                          );
+                        })()}
+                      </div>
+                    ) : (
+                      <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 6 }}>
+                        <input
+                          type="text"
+                          required
+                          value={form.supplierName}
+                          onChange={(e) => handleFormChange({ supplierName: e.target.value })}
+                          placeholder="Tên thương lái vãng lai..."
+                        />
+                        <input
+                          type="text"
+                          value={walkInPhone}
+                          onChange={(e) => setWalkInPhone(e.target.value)}
+                          placeholder="SĐT / Zalo (tự lưu)"
+                        />
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <label>
+                      {form.costCategory === "OVERHEAD"
+                        ? "Chi cho ai / Người nhận tiền / Đơn vị *"
+                        : form.costCategory === "PROCESSING"
+                        ? "Đơn vị cung ứng / Nhân sự vận hành *"
+                        : form.docType === "PURCHASE_SLIP"
+                        ? "Tên Thương lái *"
+                        : "Tên Nhà cung cấp *"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={form.supplierName}
+                      onChange={(e) => handleFormChange({ supplierName: e.target.value })}
+                      placeholder={
+                        form.costCategory === "OVERHEAD"
+                          ? "VD: Nhà hàng Sông Quê (Tiếp thương lái), Anh Bảy thợ điện..."
+                          : form.docType === "PURCHASE_SLIP"
+                          ? "Thương lái Ba Dừa / Cty Điện Lực..."
+                          : "Công ty Thiết Bị Công Nghiệp Miền Nam..."
+                      }
+                    />
+                  </>
+                )}
               </div>
 
               {/* Row 2: Categorization */}
@@ -773,7 +1452,7 @@ export default function PurchasingScreen() {
                   value={form.costCategory}
                   onChange={(e) => handleFormChange({ costCategory: e.target.value as CostCategory })}
                 >
-                  <option value="RAW_MATERIAL">Nguyên liệu trực tiếp (Vỏ dừa)</option>
+                  <option value="RAW_MATERIAL">Nguyên liệu trực tiếp (Cơm dừa)</option>
                   <option value="PROCESSING">Chi phí vận hành (nhân công, cơ sở vật chất, điện nước)</option>
                   <option value="OVERHEAD">Chi phí phát sinh (tiếp khách, đột xuất...)</option>
                 </select>
@@ -810,15 +1489,7 @@ export default function PurchasingScreen() {
                     />
                   </div>
 
-                  <div className="form-field span-6">
-                    <label>Tệp hóa đơn / Bill đính kèm (nếu có)</label>
-                    <input
-                      type="text"
-                      value={form.attachmentFileName}
-                      onChange={(e) => handleFormChange({ attachmentFileName: e.target.value })}
-                      placeholder="VD: Bill_TiepKhach.jpg"
-                    />
-                  </div>
+                  {renderAttachmentUploadField("form-field span-6")}
                 </>
               )}
 
@@ -933,19 +1604,11 @@ export default function PurchasingScreen() {
                     </>
                   )}
 
-                  <div className="form-field span-12">
-                    <label>Tệp chứng từ / Hóa đơn đính kèm (nếu có)</label>
-                    <input
-                      type="text"
-                      value={form.attachmentFileName}
-                      onChange={(e) => handleFormChange({ attachmentFileName: e.target.value })}
-                      placeholder="VD: HoaDonDien_T11.pdf"
-                    />
-                  </div>
+                  {renderAttachmentUploadField("form-field span-12")}
                 </>
               )}
 
-              {/* SPECIFIC FIELDS FOR NGUYÊN LIỆU TRỰC TIẾP (VỎ DỪA) */}
+              {/* SPECIFIC FIELDS FOR NGUYÊN LIỆU TRỰC TIẾP (CƠM DỪA) */}
               {form.costCategory === "RAW_MATERIAL" && (
                 <>
                   <div className="form-field span-3">
@@ -970,7 +1633,7 @@ export default function PurchasingScreen() {
                   </div>
 
                   <div className="form-field span-3">
-                    <label>Khối lượng vỏ dừa (kg) *</label>
+                    <label>Khối lượng cơm dừa (kg) *</label>
                     <input
                       type="number"
                       required
@@ -982,7 +1645,7 @@ export default function PurchasingScreen() {
                   </div>
 
                   <div className="form-field span-3">
-                    <label>Đơn giá vỏ dừa (đ/kg) *</label>
+                    <label>Đơn giá cơm dừa (đ/kg) *</label>
                     <input
                       type="number"
                       required
@@ -1018,19 +1681,11 @@ export default function PurchasingScreen() {
                       type="text"
                       value={form.description}
                       onChange={(e) => handleFormChange({ description: e.target.value })}
-                      placeholder="Ghi chú về lô hàng, chất lượng vỏ dừa..."
+                      placeholder="Ghi chú về lô hàng, chất lượng cơm dừa..."
                     />
                   </div>
 
-                  <div className="form-field span-4">
-                    <label>Tệp PDF/XML/Ảnh đính kèm</label>
-                    <input
-                      type="text"
-                      value={form.attachmentFileName}
-                      onChange={(e) => handleFormChange({ attachmentFileName: e.target.value })}
-                      placeholder="VD: PhieuCan_71C123.jpg"
-                    />
-                  </div>
+                  {renderAttachmentUploadField("form-field span-12")}
                 </>
               )}
             </div>
@@ -1040,7 +1695,7 @@ export default function PurchasingScreen() {
               <button
                 type="button"
                 className="button"
-                onClick={() => setForm(INITIAL_FORM)}
+                onClick={() => { setForm(INITIAL_FORM); setTraderMode("REGULAR"); setWalkInPhone(""); resetAttachments(); }}
               >
                 Làm mới form
               </button>
@@ -1095,7 +1750,7 @@ export default function PurchasingScreen() {
                 style={{ width: "135px", padding: "6px 8px", fontSize: "13px", borderRadius: "6px", border: "1px solid var(--line)" }}
               >
                 <option value="ALL">Tất cả chi phí</option>
-                <option value="RAW_MATERIAL">Nguyên liệu (Vỏ dừa)</option>
+                <option value="RAW_MATERIAL">Nguyên liệu (Cơm dừa)</option>
                 <option value="PROCESSING">Vận hành (Xưởng)</option>
                 <option value="OVERHEAD">Chi phí phát sinh</option>
               </select>
@@ -1150,7 +1805,7 @@ export default function PurchasingScreen() {
 
                     const costCatLabel =
                       inv.costCategory === "RAW_MATERIAL"
-                        ? "Nguyên liệu (Vỏ dừa)"
+                        ? "Nguyên liệu (Cơm dừa)"
                         : inv.costCategory === "PROCESSING"
                         ? `Vận hành (${inv.processStage === "EP" ? "Nhân công" : inv.processStage === "LOC" ? "Điện nước" : "CSVC"})`
                         : "Chi phí phát sinh";
@@ -1195,6 +1850,30 @@ export default function PurchasingScreen() {
                           </div>
                           <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "3px", whiteSpace: "nowrap" }}>
                             {inv.voucherDate} {inv.invoiceSeries ? `• KH: ${inv.invoiceSeries}` : ""}
+                            {inv.attachments && inv.attachments.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setDetailInvoice(inv)}
+                                title={`Có ${inv.attachments.length} tệp đính kèm - Bấm để xem`}
+                                style={{
+                                  marginLeft: "6px",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "2px",
+                                  padding: "1px 5px",
+                                  borderRadius: "4px",
+                                  background: "#ecfdf5",
+                                  color: "#059669",
+                                  border: "1px solid #a7f3d0",
+                                  fontSize: "10.5px",
+                                  fontWeight: 700,
+                                  cursor: "pointer"
+                                }}
+                              >
+                                <AppIcon name="Paperclip" size={10} />
+                                {inv.attachments.length}
+                              </button>
+                            )}
                           </div>
                         </td>
 
@@ -1319,7 +1998,7 @@ export default function PurchasingScreen() {
                               type="button"
                               className="button"
                               onClick={() => {
-                                alert(`Chứng từ: ${inv.voucherNo}\nĐối tác: ${inv.supplierName}\nSố tiền: ${currency.format(inv.totalAmount)}\nTrạng thái: Đã tất toán`);
+                                openDetailDrawer(inv);
                               }}
                               title="Xem chi tiết chứng từ"
                               style={{
@@ -1357,6 +2036,560 @@ export default function PurchasingScreen() {
         />
       </section>
       </div>
+
+      {/* Slide-over Detail Drawer (4-Part ERP Layout) */}
+      {detailInvoice && (() => {
+        const isVat = detailInvoice.docType === "VAT_INVOICE" || detailInvoice.voucherNo?.startsWith("VAT") || /^\d{7,8}$/.test(detailInvoice.voucherNo);
+        const isCashSlip = detailInvoice.voucherNo?.startsWith("PC-") || detailInvoice.costCategory === "OVERHEAD";
+        const docBadgeLabel = isVat ? "Hóa đơn VAT" : isCashSlip ? "Phiếu chi" : "Phiếu cân";
+
+        const costCatLabel =
+          detailInvoice.costCategory === "RAW_MATERIAL"
+            ? "Nguyên liệu (Cơm dừa)"
+            : detailInvoice.costCategory === "PROCESSING"
+            ? `Vận hành (${detailInvoice.processStage === "EP" ? "Nhân công" : detailInvoice.processStage === "LOC" ? "Điện nước" : "CSVC"})`
+            : "Chi phí phát sinh";
+
+        const lineBaseAmount = detailInvoice.netWeightKg && detailInvoice.unitPrice
+          ? Math.round(detailInvoice.netWeightKg * detailInvoice.unitPrice)
+          : detailInvoice.subtotal;
+
+        return (
+          <div
+            onClick={() => setDetailInvoice(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(15, 23, 42, 0.45)",
+              zIndex: 50,
+              display: "flex",
+              justifyContent: "flex-end"
+            }}
+          >
+            <aside
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "min(600px, 100vw)",
+                height: "100vh",
+                background: "#ffffff",
+                boxShadow: "-10px 0 30px rgba(15, 23, 42, 0.18)",
+                display: "flex",
+                flexDirection: "column",
+                borderLeft: "1px solid #e2e8f0"
+              }}
+            >
+              {/* 1. FIXED HEADER */}
+              <div style={{ padding: "16px 20px", borderBottom: "1px solid #e2e8f0", background: "#f8fafc", flexShrink: 0 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 800, fontFamily: "monospace", color: "#0f172a" }}>
+                        {detailInvoice.voucherNo}
+                      </h3>
+                      <span
+                        style={{
+                          padding: "2px 8px",
+                          borderRadius: "6px",
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          background: "#e2e8f0",
+                          color: "#334155"
+                        }}
+                      >
+                        {docBadgeLabel}
+                      </span>
+                      <span
+                        style={{
+                          padding: "2px 9px",
+                          borderRadius: "9999px",
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          background: detailInvoice.paymentStatus === "PAID" ? "#dcfce7" : "#fee2e2",
+                          color: detailInvoice.paymentStatus === "PAID" ? "#15803d" : "#b91c1c"
+                        }}
+                      >
+                        {detailInvoice.paymentStatus === "PAID" ? "Đã thanh toán" : "Chưa thanh toán"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "13px", color: "#475569", marginTop: "6px" }}>
+                      Ngày lập: <strong>{detailInvoice.voucherDate}</strong> • Đối tác: <strong style={{ color: "#0f172a" }}>{detailInvoice.supplierName}</strong>
+                      {(() => {
+                        const sup = suppliersList.find((s) => s.name === detailInvoice.supplierName);
+                        const zalo = normalizeZaloPhone(sup?.phone);
+                        if (!zalo) return null;
+                        return (
+                          <a
+                            href={`https://zalo.me/${zalo}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{
+                              marginLeft: 8,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "2px 8px",
+                              borderRadius: 6,
+                              background: "#0068FF",
+                              color: "#ffffff",
+                              fontSize: 11,
+                              fontWeight: 700,
+                              textDecoration: "none"
+                            }}
+                          >
+                            <AppIcon name="PhoneCall" size={11} />
+                            Gọi Zalo ({sup?.phone})
+                          </a>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDetailInvoice(null)}
+                    title="Đóng"
+                    style={{ border: "1px solid #cbd5e1", background: "#ffffff", borderRadius: "8px", padding: "6px", cursor: "pointer", color: "#475569" }}
+                  >
+                    <AppIcon name="X" size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* SCROLLABLE BODY */}
+              <div style={{ flex: 1, overflowY: "auto", padding: "18px 20px", display: "flex", flexDirection: "column", gap: "18px" }}>
+                {/* 2. THÔNG TIN ĐỊNH LƯỢNG & BẢNG TÍNH THÀNH TIỀN */}
+                <section>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                    <h4 style={{ margin: 0, fontSize: "13.5px", fontWeight: 700, color: "#0f172a", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                      Thông tin định lượng &amp; Bảng tính thành tiền
+                    </h4>
+                    {drawerEditMode && (
+                      <span style={{ fontSize: "11px", fontWeight: 700, color: "#0369a1", background: "#e0f2fe", padding: "2px 8px", borderRadius: "4px" }}>
+                        Đang chỉnh sửa
+                      </span>
+                    )}
+                  </div>
+
+                  {drawerEditMode ? (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", background: "#f8fafc", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "12.5px" }}>
+                      <div style={{ gridColumn: "span 2" }}>
+                        <label style={{ display: "block", fontWeight: 600, marginBottom: 3 }}>Đối tác / Thương lái</label>
+                        <input type="text" value={drawerEditForm.supplierName} onChange={(e) => setDrawerEditForm((p) => ({ ...p, supplierName: e.target.value }))} style={{ width: "100%", padding: "6px 8px" }} />
+                      </div>
+                      <div>
+                        <label style={{ display: "block", fontWeight: 600, marginBottom: 3 }}>Ngày lập</label>
+                        <input type="date" value={drawerEditForm.voucherDate} onChange={(e) => setDrawerEditForm((p) => ({ ...p, voucherDate: e.target.value }))} style={{ width: "100%", padding: "6px 8px" }} />
+                      </div>
+                      <div>
+                        <label style={{ display: "block", fontWeight: 600, marginBottom: 3 }}>Tổng tiền (VNĐ)</label>
+                        <input type="number" value={drawerEditForm.totalAmount} onChange={(e) => setDrawerEditForm((p) => ({ ...p, totalAmount: e.target.value }))} style={{ width: "100%", padding: "6px 8px" }} />
+                      </div>
+                      <div>
+                        <label style={{ display: "block", fontWeight: 600, marginBottom: 3 }}>Khối lượng (kg)</label>
+                        <input type="number" value={drawerEditForm.netWeightKg} onChange={(e) => setDrawerEditForm((p) => ({ ...p, netWeightKg: e.target.value }))} style={{ width: "100%", padding: "6px 8px" }} />
+                      </div>
+                      <div>
+                        <label style={{ display: "block", fontWeight: 600, marginBottom: 3 }}>Đơn giá (đ/kg)</label>
+                        <input type="number" value={drawerEditForm.unitPrice} onChange={(e) => setDrawerEditForm((p) => ({ ...p, unitPrice: e.target.value }))} style={{ width: "100%", padding: "6px 8px" }} />
+                      </div>
+                      <div style={{ gridColumn: "span 2" }}>
+                        <label style={{ display: "block", fontWeight: 600, marginBottom: 3 }}>Diễn giải / Ghi chú</label>
+                        <textarea rows={2} value={drawerEditForm.description} onChange={(e) => setDrawerEditForm((p) => ({ ...p, description: e.target.value }))} style={{ width: "100%", padding: "6px 8px" }} />
+                      </div>
+                      <div style={{ gridColumn: "span 2", display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                        <button type="button" className="button" onClick={() => setDrawerEditMode(false)}>Hủy</button>
+                        <button type="button" className="button primary" disabled={drawerSaving} onClick={handleSaveDrawerEdit}>
+                          {drawerSaving ? "Đang lưu..." : "Lưu thay đổi"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", background: "#f8fafc", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0", fontSize: "12.5px", marginBottom: "10px" }}>
+                        <div>
+                          <span style={{ color: "#64748b" }}>Nhóm chi phí:</span>
+                          <div style={{ fontWeight: 700, color: "#0f172a", marginTop: 2 }}>{costCatLabel}</div>
+                        </div>
+                        <div>
+                          <span style={{ color: "#64748b" }}>Chế độ phân bổ:</span>
+                          <div style={{ fontWeight: 700, color: "#0f172a", marginTop: 2 }}>
+                            {detailInvoice.allocationMode === "BATCH" ? "Theo mẻ ép" : "Theo tháng"}
+                            {detailInvoice.batchCode ? ` (${detailInvoice.batchCode})` : ""}
+                          </div>
+                        </div>
+                        <div>
+                          <span style={{ color: "#64748b" }}>Biển số xe cân:</span>
+                          <div style={{ fontWeight: 600, color: "#0f172a", marginTop: 2 }}>{detailInvoice.vehiclePlate || "—"}</div>
+                        </div>
+                        <div>
+                          <span style={{ color: "#64748b" }}>MST / Ký hiệu HĐ:</span>
+                          <div style={{ fontWeight: 600, color: "#0f172a", marginTop: 2 }}>
+                            {detailInvoice.taxCode || "—"} {detailInvoice.invoiceSeries ? `• ${detailInvoice.invoiceSeries}` : ""}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ border: "1px solid #e2e8f0", borderRadius: "8px", overflow: "hidden", fontSize: "13px" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                          <tbody>
+                            <tr style={{ borderBottom: "1px solid #f1f5f9" }}>
+                              <td style={{ padding: "8px 12px", color: "#64748b" }}>Khối lượng tịnh</td>
+                              <td style={{ padding: "8px 12px", textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                                {detailInvoice.netWeightKg ? `${detailInvoice.netWeightKg.toLocaleString("vi-VN")} kg` : "—"}
+                              </td>
+                            </tr>
+                            <tr style={{ borderBottom: "1px solid #f1f5f9" }}>
+                              <td style={{ padding: "8px 12px", color: "#64748b" }}>Đơn giá</td>
+                              <td style={{ padding: "8px 12px", textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                                {detailInvoice.unitPrice ? `${detailInvoice.unitPrice.toLocaleString("vi-VN")} đ/kg` : "—"}
+                              </td>
+                            </tr>
+                            <tr style={{ borderBottom: "1px solid #f1f5f9" }}>
+                              <td style={{ padding: "8px 12px", color: "#64748b" }}>Thành tiền hàng</td>
+                              <td style={{ padding: "8px 12px", textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                                {currency.format(lineBaseAmount)}
+                              </td>
+                            </tr>
+                            {detailInvoice.handlingFee !== undefined && detailInvoice.handlingFee > 0 && (
+                              <tr style={{ borderBottom: "1px solid #f1f5f9" }}>
+                                <td style={{ padding: "8px 12px", color: "#64748b" }}>Phụ phí / Bốc xếp</td>
+                                <td style={{ padding: "8px 12px", textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                                  +{currency.format(detailInvoice.handlingFee)}
+                                </td>
+                              </tr>
+                            )}
+                            {detailInvoice.vatAmount !== undefined && detailInvoice.vatAmount > 0 && (
+                              <tr style={{ borderBottom: "1px solid #f1f5f9" }}>
+                                <td style={{ padding: "8px 12px", color: "#64748b" }}>Thuế VAT ({detailInvoice.vatRate || 0}%)</td>
+                                <td style={{ padding: "8px 12px", textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                                  +{currency.format(detailInvoice.vatAmount)}
+                                </td>
+                              </tr>
+                            )}
+                            <tr style={{ background: "#ecfdf5" }}>
+                              <td style={{ padding: "10px 12px", fontWeight: 800, color: "#065f46" }}>TỔNG TIỀN THANH TOÁN</td>
+                              <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 800, fontSize: "15px", color: "#065f46", fontVariantNumeric: "tabular-nums" }}>
+                                {currency.format(detailInvoice.totalAmount)}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div style={{ marginTop: "10px", padding: "10px 12px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e2e8f0", fontSize: "12.5px", color: "#334155" }}>
+                        <span style={{ color: "#64748b", fontWeight: 600 }}>Ghi chú / Diễn giải: </span>
+                        {detailInvoice.description || "Không có ghi chú."}
+                      </div>
+                    </>
+                  )}
+                </section>
+
+                {/* 3. LỊCH SỬ THANH TOÁN & CHỨNG TỪ LIÊN QUAN */}
+                <section>
+                  <h4 style={{ margin: "0 0 10px", fontSize: "13.5px", fontWeight: 700, color: "#0f172a", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                    Lịch sử thanh toán &amp; Chứng từ liên quan
+                  </h4>
+
+                  {detailInvoice.paymentVouchers && detailInvoice.paymentVouchers.length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      {detailInvoice.paymentVouchers.map((pv) => (
+                        <div
+                          key={pv.id}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "10px 12px",
+                            borderRadius: "8px",
+                            border: "1px solid #bbf7d0",
+                            background: "#f0fdf4",
+                            fontSize: "12.5px"
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 700, color: "#166534", fontFamily: "monospace" }}>
+                              {pv.voucherNo} • {pv.voucherType === "BN" ? "Ngân hàng (BN)" : "Tiền mặt (PC)"}
+                            </div>
+                            <div style={{ fontSize: "11.5px", color: "#475569", marginTop: 2 }}>
+                              Ngày TT: {pv.voucherDate}
+                            </div>
+                          </div>
+                          <strong style={{ color: "#15803d", fontVariantNumeric: "tabular-nums" }}>
+                            {currency.format(pv.totalAmount)}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  ) : detailInvoice.paymentStatus === "PAID" ? (
+                    <div style={{ padding: "10px 12px", borderRadius: "8px", background: "#f0fdf4", border: "1px solid #bbf7d0", fontSize: "12.5px", color: "#166534" }}>
+                      Đã tất toán đầy đủ ({detailInvoice.paymentVoucherNo || "Thanh toán trực tiếp"}).
+                    </div>
+                  ) : (
+                    <div style={{ padding: "12px", borderRadius: "8px", background: "#fef2f2", border: "1px solid #fecaca" }}>
+                      <div style={{ fontSize: "12.5px", color: "#b91c1c", fontWeight: 600, marginBottom: "8px" }}>
+                        Chứng từ này chưa được thanh toán. Bạn có thể lập phiếu chi ngay:
+                      </div>
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="button"
+                          onClick={async () => {
+                            await handleCreatePayment(detailInvoice, "cash");
+                            setDetailInvoice(null);
+                          }}
+                          style={{ padding: "6px 12px", fontSize: "12px", background: "#ffffff", color: "#166534", border: "1px solid #86efac", display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700 }}
+                        >
+                          <AppIcon name="Coins" size={14} />
+                          Thanh toán Tiền mặt (PC)
+                        </button>
+                        <button
+                          type="button"
+                          className="button"
+                          onClick={async () => {
+                            await handleCreatePayment(detailInvoice, "bank");
+                            setDetailInvoice(null);
+                          }}
+                          style={{ padding: "6px 12px", fontSize: "12px", background: "#ffffff", color: "#1e40af", border: "1px solid #93c5fd", display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700 }}
+                        >
+                          <AppIcon name="Landmark" size={14} />
+                          Thanh toán Ngân hàng (BN)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* 4. TỆP ĐÍNH KÈM (CHO PHÉP TẢI BỔ SUNG NGAY TRONG DRAWER) */}
+                <section>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                    <h4 style={{ margin: 0, fontSize: "13.5px", fontWeight: 700, color: "#0f172a", textTransform: "uppercase", letterSpacing: "0.03em", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <AppIcon name="Paperclip" size={14} style={{ color: "#059669" }} />
+                      Tệp đính kèm ({detailInvoice.attachments?.length || 0})
+                    </h4>
+                    <div>
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={drawerUploading}
+                        onClick={() => drawerFileInputRef.current?.click()}
+                        style={{ padding: "4px 10px", fontSize: "11.5px", background: "#ecfdf5", color: "#059669", border: "1px solid #a7f3d0", fontWeight: 700 }}
+                      >
+                        <AppIcon name="Upload" size={12} />
+                        {drawerUploading ? "Đang tải..." : "+ Tải thêm tệp"}
+                      </button>
+                      <input
+                        ref={drawerFileInputRef}
+                        type="file"
+                        multiple
+                        accept=".pdf,.xml,.jpg,.jpeg,.png,.webp"
+                        onChange={(e) => handleDrawerUploadMore(e.target.files)}
+                        style={{ display: "none" }}
+                      />
+                    </div>
+                  </div>
+
+                  {!detailInvoice.attachments || detailInvoice.attachments.length === 0 ? (
+                    <div style={{ padding: "14px", textAlign: "center", background: "#f8fafc", borderRadius: "8px", border: "1px dashed #cbd5e1", color: "#64748b", fontSize: "12.5px" }}>
+                      Chưa có tệp đính kèm. Bấm "+ Tải thêm tệp" để bổ sung bản PDF/XML/Ảnh.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      {detailInvoice.attachments.map((att, idx) => {
+                        const lower = (att.originalName || att.fileName).toLowerCase();
+                        const isPreviewable = lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp");
+                        const downloadHref = att.id
+                          ? `http://localhost:4000/api/purchasing/attachments/${att.id}/download`
+                          : att.fileUrl;
+
+                        return (
+                          <div
+                            key={att.id || idx}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "10px",
+                              padding: "10px 12px",
+                              borderRadius: "8px",
+                              border: "1px solid #e2e8f0",
+                              background: "#ffffff"
+                            }}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontWeight: 600, fontSize: "12.5px", color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {att.originalName}
+                              </div>
+                              <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px", fontFamily: "monospace" }}>
+                                {att.fileName} • {formatFileSize(att.size)}
+                              </div>
+                            </div>
+
+                            <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                              {isPreviewable && (
+                                <button
+                                  type="button"
+                                  className="button"
+                                  onClick={() => openFilePreview(att)}
+                                  style={{ padding: "4px 9px", fontSize: "11.5px", background: "#f0f9ff", color: "#0369a1", border: "1px solid #bae6fd", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                                >
+                                  <AppIcon name="Eye" size={12} />
+                                  Xem
+                                </button>
+                              )}
+                              <a
+                                href={downloadHref}
+                                download={att.originalName}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="button"
+                                style={{ padding: "4px 9px", fontSize: "11.5px", background: "#f8fafc", color: "#0f172a", border: "1px solid #cbd5e1", display: "inline-flex", alignItems: "center", gap: "4px", textDecoration: "none" }}
+                              >
+                                <AppIcon name="Download" size={12} />
+                                Tải
+                              </a>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              {/* STICKY FOOTER ACTIONS */}
+              <div
+                style={{
+                  padding: "12px 20px",
+                  borderTop: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "10px",
+                  flexShrink: 0
+                }}
+              >
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => handleDeleteInvoice(detailInvoice)}
+                  style={{
+                    padding: "7px 12px",
+                    fontSize: "12.5px",
+                    background: "#fef2f2",
+                    color: "#dc2626",
+                    border: "1px solid #fecaca",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    fontWeight: 600
+                  }}
+                >
+                  <AppIcon name="Trash2" size={14} />
+                  Xóa chứng từ
+                </button>
+
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => handlePrintVoucher(detailInvoice)}
+                    style={{
+                      padding: "7px 14px",
+                      fontSize: "12.5px",
+                      background: "#ffffff",
+                      color: "#0f172a",
+                      border: "1px solid #cbd5e1",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      fontWeight: 600
+                    }}
+                  >
+                    <AppIcon name="Printer" size={14} />
+                    In phiếu
+                  </button>
+                  <button
+                    type="button"
+                    className="button primary"
+                    onClick={() => setDrawerEditMode((v) => !v)}
+                    style={{
+                      padding: "7px 14px",
+                      fontSize: "12.5px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      fontWeight: 600
+                    }}
+                  >
+                    <AppIcon name="Edit" size={14} />
+                    {drawerEditMode ? "Đóng sửa" : "Chỉnh sửa"}
+                  </button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        );
+      })()}
+
+      {/* Inline File Preview Modal (Images & PDF) */}
+      {previewFile && (
+        <div
+          onClick={closeFilePreview}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.72)",
+            zIndex: 60,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "20px"
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#ffffff",
+              borderRadius: "12px",
+              width: "100%",
+              maxWidth: "880px",
+              height: "85vh",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              boxShadow: "0 25px 50px -12px rgba(0,0,0,0.35)"
+            }}
+          >
+            <div style={{ padding: "12px 16px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: "14px", color: "#0f172a" }}>{previewFile.name}</strong>
+              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                <a
+                  href={previewFile.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: "12px", color: "#0369a1", fontWeight: 600, textDecoration: "none" }}
+                >
+                  Mở tab mới ↗
+                </a>
+                <button
+                  type="button"
+                  onClick={closeFilePreview}
+                  style={{ border: "none", background: "#f1f5f9", borderRadius: "6px", padding: "6px", cursor: "pointer", color: "#475569" }}
+                >
+                  <AppIcon name="X" size={16} />
+                </button>
+              </div>
+            </div>
+            <div style={{ flex: 1, background: "#f1f5f9", display: "flex", alignItems: "center", justifyContent: "center", overflow: "auto", padding: "12px" }}>
+              {previewFile.mimeType.includes("pdf") || previewFile.name.toLowerCase().endsWith(".pdf") ? (
+                <iframe src={previewFile.url} title={previewFile.name} style={{ width: "100%", height: "100%", border: "none", borderRadius: "6px", background: "#fff" }} />
+              ) : (
+                <img src={previewFile.url} alt={previewFile.name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", borderRadius: "6px" }} />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }
