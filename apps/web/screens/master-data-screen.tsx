@@ -5,7 +5,7 @@ import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
 import { fetchApi } from "../lib/api";
 
-function normalizeZaloPhone(phone?: string): string {
+function normalizePhone(phone?: string): string {
   if (!phone) return "";
   const digits = phone.replace(/[^0-9]/g, "");
   if (digits.startsWith("84") && digits.length >= 10) {
@@ -23,8 +23,9 @@ const currency = new Intl.NumberFormat("vi-VN", {
 export default function MasterDataScreen() {
   const [suppliers, setSuppliers] = useState<TraderSupplierItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<TraderType>("REGULAR");
+  const [activeTab, setActiveTab] = useState<"TRADER" | "VENDOR">("TRADER");
   const [searchQuery, setSearchQuery] = useState("");
+  const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   // Modal state
@@ -40,6 +41,10 @@ export default function MasterDataScreen() {
     vehiclePlate: "",
     taxCode: ""
   });
+
+  useEffect(() => {
+    setIsMobileDevice(/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent));
+  }, []);
 
   async function loadSuppliers() {
     try {
@@ -114,7 +119,7 @@ export default function MasterDataScreen() {
         throw new Error(err.message || "Không thể lưu thông tin thương lái.");
       }
       setShowModal(false);
-      setActiveTab(formState.traderType);
+      setActiveTab(formState.traderType === "VENDOR" ? "VENDOR" : "TRADER");
       setFeedback({
         type: "success",
         message: editingItem
@@ -126,28 +131,6 @@ export default function MasterDataScreen() {
       alert(err.message || "Lỗi khi lưu.");
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handlePromoteToRegular(item: TraderSupplierItem) {
-    try {
-      const res = await fetch(`http://localhost:4000/api/suppliers/${item.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ traderType: "REGULAR" })
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "Không thể chuyển đổi.");
-      }
-      setFeedback({
-        type: "success",
-        message: `Đã lưu "${item.name}" thành Mối quen!`
-      });
-      await loadSuppliers();
-      setActiveTab("REGULAR");
-    } catch (err: any) {
-      alert(err.message || "Lỗi chuyển đổi.");
     }
   }
 
@@ -168,19 +151,11 @@ export default function MasterDataScreen() {
     }
   }
 
-  const regularCount = suppliers.filter((s) => s.traderType === "REGULAR").length;
-  const walkInCount = suppliers.filter((s) => s.traderType === "WALK_IN").length;
-  const vendorCount = suppliers.filter((s) => s.traderType === "VENDOR").length;
+  const traders = suppliers.filter((s) => s.traderType !== "VENDOR");
+  const vendors = suppliers.filter((s) => s.traderType === "VENDOR");
+  const traderRawTons = traders.reduce((sum, s) => sum + (s.totalRawKg || 0), 0) / 1000;
 
-  const regularRawTons = suppliers
-    .filter((s) => s.traderType === "REGULAR")
-    .reduce((sum, s) => sum + (s.totalRawKg || 0), 0) / 1000;
-  const walkInRawTons = suppliers
-    .filter((s) => s.traderType === "WALK_IN")
-    .reduce((sum, s) => sum + (s.totalRawKg || 0), 0) / 1000;
-
-  const filtered = suppliers.filter((s) => {
-    if (s.traderType !== activeTab) return false;
+  const filtered = (activeTab === "TRADER" ? traders : vendors).filter((s) => {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
@@ -222,61 +197,40 @@ export default function MasterDataScreen() {
               <span>Danh mục Thương lái &amp; Đối tác</span>
             </div>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#0f172a" }}>
-              Quản lý Thương lái (Mối quen &amp; Mối vãng lai)
+              Danh mục Thương lái &amp; Nhà cung cấp
             </h2>
             <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--muted)" }}>
-              Mối quen lưu thông tin cơ bản &amp; gọi nhanh qua Zalo; Mối vãng lai tự động lưu lại khi nhập phiếu cân thu mua.
+              Quản lý thông tin liên hệ thương lái, gọi trực tiếp qua SIM (trên điện thoại) hoặc gọi Zalo (PC &amp; điện thoại).
             </p>
           </div>
 
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              type="button"
-              className="button"
-              onClick={() => openCreateModal("WALK_IN")}
-              style={{ fontWeight: 600 }}
-            >
-              <AppIcon name="UserPlus" size={15} />
-              + Thêm Mối vãng lai
-            </button>
-            <button
-              type="button"
-              className="button primary"
-              onClick={() => openCreateModal("REGULAR")}
-              style={{ fontWeight: 700 }}
-            >
-              <AppIcon name="UserCheck" size={15} />
-              + Thêm Mối quen
-            </button>
-          </div>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => openCreateModal(activeTab === "VENDOR" ? "VENDOR" : "REGULAR")}
+            style={{ fontWeight: 700 }}
+          >
+            <AppIcon name="UserPlus" size={15} />
+            + Thêm Thương lái / Đối tác
+          </button>
         </div>
 
-        {/* 3 KPI Summary Cards */}
-        <div className="kpi-grid" style={{ marginTop: 14, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
+        {/* 2 KPI Summary Cards */}
+        <div className="kpi-grid" style={{ marginTop: 14, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
           <article className="kpi-card">
-            <div className="kpi-label">Thương lái Mối quen</div>
+            <div className="kpi-label">Tổng số Thương lái Cơm dừa</div>
             <div className="kpi-value tabular-nums" style={{ color: "#059669" }}>
-              {regularCount} mối quen
+              {traders.length} thương lái
             </div>
             <div className="kpi-delta tabular-nums">
-              Đã cấp {regularRawTons.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Tấn cơm dừa • Có nút gọi Zalo
-            </div>
-          </article>
-
-          <article className="kpi-card">
-            <div className="kpi-label">Thương lái Mối vãng lai</div>
-            <div className="kpi-value tabular-nums" style={{ color: "#d97706" }}>
-              {walkInCount} mối vãng lai
-            </div>
-            <div className="kpi-delta tabular-nums">
-              Đã cấp {walkInRawTons.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Tấn • Tự lưu khi thu mua
+              Tổng sản lượng đã cấp: {traderRawTons.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Tấn
             </div>
           </article>
 
           <article className="kpi-card">
             <div className="kpi-label">Nhà cung cấp dịch vụ / VAT</div>
             <div className="kpi-value tabular-nums" style={{ color: "#0f172a" }}>
-              {vendorCount} đơn vị
+              {vendors.length} đơn vị
             </div>
             <div className="kpi-delta">
               Điện lực, màng lọc, cơ khí, bao bì, vận hành
@@ -317,21 +271,12 @@ export default function MasterDataScreen() {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button
                 type="button"
-                className={`button ${activeTab === "REGULAR" ? "primary" : ""}`}
-                onClick={() => setActiveTab("REGULAR")}
-                style={{ fontWeight: 700, fontSize: 13 }}
-              >
-                <AppIcon name="UserCheck" size={14} />
-                Mối quen ({regularCount})
-              </button>
-              <button
-                type="button"
-                className={`button ${activeTab === "WALK_IN" ? "primary" : ""}`}
-                onClick={() => setActiveTab("WALK_IN")}
+                className={`button ${activeTab === "TRADER" ? "primary" : ""}`}
+                onClick={() => setActiveTab("TRADER")}
                 style={{ fontWeight: 700, fontSize: 13 }}
               >
                 <AppIcon name="Users" size={14} />
-                Mối vãng lai ({walkInCount})
+                Thương lái ({traders.length})
               </button>
               <button
                 type="button"
@@ -340,7 +285,7 @@ export default function MasterDataScreen() {
                 style={{ fontWeight: 600, fontSize: 13 }}
               >
                 <AppIcon name="Building2" size={14} />
-                NCC Dịch vụ / VAT ({vendorCount})
+                NCC Dịch vụ / VAT ({vendors.length})
               </button>
             </div>
 
@@ -363,31 +308,28 @@ export default function MasterDataScreen() {
               <thead style={{ background: "#edf5f2" }}>
                 <tr>
                   <th style={{ minWidth: 210 }}>Thương lái / Đối tác</th>
-                  <th style={{ width: 130, whiteSpace: "nowrap" }}>Phân loại</th>
-                  <th style={{ minWidth: 210 }}>Thông tin cơ bản &amp; Xe quen</th>
+                  <th style={{ minWidth: 220 }}>Thông tin liên hệ &amp; Xe</th>
                   <th style={{ width: 150, textAlign: "right", whiteSpace: "nowrap" }}>Giao dịch</th>
-                  <th style={{ width: 140, textAlign: "center", whiteSpace: "nowrap" }}>Liên hệ Zalo</th>
-                  <th style={{ width: 190, textAlign: "center", whiteSpace: "nowrap" }}>Thao tác</th>
+                  <th style={{ width: 230, textAlign: "center", whiteSpace: "nowrap" }}>Liên hệ nhanh</th>
+                  <th style={{ width: 120, textAlign: "center", whiteSpace: "nowrap" }}>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={6} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>
+                    <td colSpan={5} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>
                       Đang tải danh sách thương lái...
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--muted)" }}>
+                    <td colSpan={5} style={{ textAlign: "center", padding: 32, color: "var(--muted)" }}>
                       Chưa có dữ liệu thương lái trong nhóm này.
                     </td>
                   </tr>
                 ) : (
                   filtered.map((item) => {
-                    const zaloPhone = normalizeZaloPhone(item.phone);
-                    const isRegular = item.traderType === "REGULAR";
-                    const isWalkIn = item.traderType === "WALK_IN";
+                    const cleanPhone = normalizePhone(item.phone);
 
                     return (
                       <tr key={item.id}>
@@ -396,24 +338,6 @@ export default function MasterDataScreen() {
                           <div style={{ fontSize: 11.5, color: "#64748b", fontFamily: "monospace", marginTop: 2 }}>
                             {item.code} {item.taxCode ? `• MST: ${item.taxCode}` : ""}
                           </div>
-                        </td>
-
-                        <td>
-                          <span
-                            style={{
-                              display: "inline-block",
-                              padding: "3px 9px",
-                              borderRadius: 9999,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              whiteSpace: "nowrap",
-                              background: isRegular ? "#dcfce7" : isWalkIn ? "#fef3c7" : "#f1f5f9",
-                              color: isRegular ? "#15803d" : isWalkIn ? "#b45309" : "#475569",
-                              border: isRegular ? "1px solid #bbf7d0" : isWalkIn ? "1px solid #fde68a" : "1px solid #e2e8f0"
-                            }}
-                          >
-                            {isRegular ? "Mối quen" : isWalkIn ? "Mối vãng lai" : "NCC Dịch vụ"}
-                          </span>
                         </td>
 
                         <td>
@@ -440,30 +364,77 @@ export default function MasterDataScreen() {
                         </td>
 
                         <td style={{ textAlign: "center" }}>
-                          {zaloPhone ? (
-                            <a
-                              href={`https://zalo.me/${zaloPhone}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              title={`Gọi / Nhắn Zalo ${item.phone}`}
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 5,
-                                padding: "5px 11px",
-                                borderRadius: 6,
-                                background: "#0068FF",
-                                color: "#ffffff",
-                                fontSize: 12,
-                                fontWeight: 700,
-                                whiteSpace: "nowrap",
-                                textDecoration: "none",
-                                boxShadow: "0 1px 2px rgba(0, 104, 255, 0.25)"
-                              }}
-                            >
-                              <AppIcon name="PhoneCall" size={13} />
-                              Gọi Zalo
-                            </a>
+                          {cleanPhone ? (
+                            <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                              {isMobileDevice ? (
+                                <a
+                                  href={`tel:${cleanPhone}`}
+                                  title={`Gọi SIM thường tới ${item.phone}`}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    padding: "5px 10px",
+                                    borderRadius: 6,
+                                    background: "#059669",
+                                    color: "#ffffff",
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    whiteSpace: "nowrap",
+                                    textDecoration: "none"
+                                  }}
+                                >
+                                  <AppIcon name="PhoneCall" size={12} />
+                                  Gọi SIM
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  title="Gọi SIM chỉ khả dụng khi mở trên trình duyệt điện thoại"
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    padding: "5px 10px",
+                                    borderRadius: 6,
+                                    background: "#f1f5f9",
+                                    color: "#94a3b8",
+                                    border: "1px solid #e2e8f0",
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    whiteSpace: "nowrap",
+                                    cursor: "not-allowed"
+                                  }}
+                                >
+                                  <AppIcon name="PhoneCall" size={12} />
+                                  Gọi SIM
+                                </button>
+                              )}
+
+                              <a
+                                href={`https://zalo.me/${cleanPhone}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={`Gọi / Nhắn Zalo ${item.phone}`}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  padding: "5px 10px",
+                                  borderRadius: 6,
+                                  background: "#0068FF",
+                                  color: "#ffffff",
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  whiteSpace: "nowrap",
+                                  textDecoration: "none"
+                                }}
+                              >
+                                <AppIcon name="MessageCircle" size={12} />
+                                Gọi Zalo
+                              </a>
+                            </div>
                           ) : (
                             <button
                               type="button"
@@ -478,33 +449,13 @@ export default function MasterDataScreen() {
                                 whiteSpace: "nowrap"
                               }}
                             >
-                              + Thêm SĐT Zalo
+                              + Thêm SĐT
                             </button>
                           )}
                         </td>
 
                         <td style={{ textAlign: "center" }}>
                           <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                            {isWalkIn && (
-                              <button
-                                type="button"
-                                className="button"
-                                onClick={() => handlePromoteToRegular(item)}
-                                title="Chuyển thương lái này thành Mối quen"
-                                style={{
-                                  padding: "4px 8px",
-                                  fontSize: 11,
-                                  background: "#ecfdf5",
-                                  color: "#059669",
-                                  border: "1px solid #a7f3d0",
-                                  fontWeight: 700,
-                                  whiteSpace: "nowrap"
-                                }}
-                              >
-                                <AppIcon name="UserCheck" size={12} />
-                                Lưu quen
-                              </button>
-                            )}
                             <button
                               type="button"
                               className="button"
@@ -557,7 +508,7 @@ export default function MasterDataScreen() {
               background: "#ffffff",
               borderRadius: 12,
               width: "100%",
-              maxWidth: 520,
+              maxWidth: 500,
               border: "1px solid #e2e8f0",
               boxShadow: "0 20px 25px -5px rgba(0,0,0,0.15)",
               overflow: "hidden"
@@ -574,21 +525,24 @@ export default function MasterDataScreen() {
 
             <form onSubmit={handleSaveModal} style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
               <div>
-                <label style={{ display: "block", fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Phân loại thương lái *</label>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Nhóm đối tác *</label>
                 <div style={{ display: "flex", gap: 8 }}>
                   {(
                     [
-                      { id: "REGULAR", label: "Mối quen (Lưu đủ TT + Zalo)" },
-                      { id: "WALK_IN", label: "Mối vãng lai (Giao lẻ)" },
-                      { id: "VENDOR", label: "NCC Dịch vụ" }
+                      { id: "REGULAR", label: "Thương lái cơm dừa" },
+                      { id: "VENDOR", label: "NCC Dịch vụ / VAT" }
                     ] as const
                   ).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
-                      className={`button ${formState.traderType === opt.id ? "primary" : ""}`}
+                      className={`button ${
+                        (opt.id === "REGULAR" && formState.traderType !== "VENDOR") || formState.traderType === opt.id
+                          ? "primary"
+                          : ""
+                      }`}
                       onClick={() => setFormState((p) => ({ ...p, traderType: opt.id }))}
-                      style={{ flex: 1, justifyContent: "center", fontSize: 12, padding: "7px 8px" }}
+                      style={{ flex: 1, justifyContent: "center", fontSize: 12.5, padding: "7px 8px" }}
                     >
                       {opt.label}
                     </button>
@@ -611,11 +565,10 @@ export default function MasterDataScreen() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <div>
                   <label style={{ display: "block", fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
-                    Số điện thoại / Zalo {formState.traderType === "REGULAR" ? "*" : "(tùy chọn)"}
+                    Số điện thoại / Zalo
                   </label>
                   <input
                     type="text"
-                    required={formState.traderType === "REGULAR"}
                     value={formState.phone}
                     onChange={(e) => setFormState((p) => ({ ...p, phone: e.target.value }))}
                     placeholder="0913xxxxxx"
@@ -636,7 +589,7 @@ export default function MasterDataScreen() {
 
               <div>
                 <label style={{ display: "block", fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
-                  Địa bàn / Địa chỉ vựa {formState.traderType === "WALK_IN" ? "(tùy chọn)" : ""}
+                  Địa bàn / Địa chỉ vựa
                 </label>
                 <input
                   type="text"
