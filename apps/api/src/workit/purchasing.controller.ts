@@ -47,6 +47,18 @@ class CreatePurchasingInvoiceDto implements CreatePurchasingInvoiceInput {
   supplierCode?: string;
 
   @IsOptional()
+  @IsIn(["REGULAR", "WALK_IN", "VENDOR"])
+  traderType?: "REGULAR" | "WALK_IN" | "VENDOR";
+
+  @IsOptional()
+  @IsString()
+  supplierPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  supplierAddress?: string;
+
+  @IsOptional()
   @IsString()
   taxCode?: string;
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { CostCategory, DocType, ProcessStage, AllocationMode, PurchasingInvoiceItem, PurchasingAttachmentItem } from "@domain/types";
+import type { CostCategory, DocType, ProcessStage, AllocationMode, PurchasingInvoiceItem, PurchasingAttachmentItem, TraderSupplierItem, TraderType } from "@domain/types";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
 import { fetchApi, postApi } from "../lib/api";
@@ -79,6 +79,11 @@ export default function PurchasingScreen() {
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const [isCheckingDuplicate, setIsCheckingDuplicate] = useState(false);
 
+  // Trader classification (Mối quen vs Mối vãng lai) + Zalo
+  const [suppliersList, setSuppliersList] = useState<TraderSupplierItem[]>([]);
+  const [traderMode, setTraderMode] = useState<"REGULAR" | "WALK_IN">("REGULAR");
+  const [walkInPhone, setWalkInPhone] = useState("");
+
   // Real File Upload state
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -114,6 +119,20 @@ export default function PurchasingScreen() {
   const [filterCostCategory, setFilterCostCategory] = useState<string>("ALL");
   const [filterPaymentStatus, setFilterPaymentStatus] = useState<string>("ALL");
 
+  async function loadSuppliersList() {
+    try {
+      const data = await fetchApi<TraderSupplierItem[]>("/suppliers");
+      setSuppliersList(Array.isArray(data) ? data : []);
+    } catch {}
+  }
+
+  function normalizeZaloPhone(phone?: string): string {
+    if (!phone) return "";
+    const digits = phone.replace(/[^0-9]/g, "");
+    if (digits.startsWith("84") && digits.length >= 10) return "0" + digits.slice(2);
+    return digits;
+  }
+
   // Load invoices
   async function loadInvoices() {
     try {
@@ -141,6 +160,7 @@ export default function PurchasingScreen() {
 
   useEffect(() => {
     loadInvoices();
+    loadSuppliersList();
   }, []);
 
   // Debounced duplicate check
@@ -830,6 +850,8 @@ export default function PurchasingScreen() {
         voucherDate: form.voucherDate,
         supplierName: form.supplierName.trim(),
         supplierCode: form.supplierCode.trim() || undefined,
+        traderType: isRaw ? traderMode : "VENDOR",
+        supplierPhone: isRaw && traderMode === "WALK_IN" && walkInPhone.trim() ? walkInPhone.trim() : undefined,
         taxCode: form.taxCode.trim() || undefined,
         invoiceSeries: form.invoiceSeries.trim() || undefined,
         invoiceTemplate: form.invoiceTemplate.trim() || undefined,
@@ -885,6 +907,7 @@ export default function PurchasingScreen() {
 
       // Reload list
       await loadInvoices();
+      await loadSuppliersList();
 
       // Reset voucherNo for next entry
       if (form.docType === "PURCHASE_SLIP") {
@@ -1265,28 +1288,161 @@ export default function PurchasingScreen() {
               </div>
 
               <div className="form-field span-6">
-                <label>
-                  {form.costCategory === "OVERHEAD"
-                    ? "Chi cho ai / Người nhận tiền / Đơn vị *"
-                    : form.costCategory === "PROCESSING"
-                    ? "Đơn vị cung ứng / Nhân sự vận hành *"
-                    : form.docType === "PURCHASE_SLIP"
-                    ? "Tên Thương lái *"
-                    : "Tên Nhà cung cấp *"}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.supplierName}
-                  onChange={(e) => handleFormChange({ supplierName: e.target.value })}
-                  placeholder={
-                    form.costCategory === "OVERHEAD"
-                      ? "VD: Nhà hàng Sông Quê (Tiếp thương lái), Anh Bảy thợ điện..."
-                      : form.docType === "PURCHASE_SLIP"
-                      ? "Thương lái Ba Dừa / Cty Điện Lực..."
-                      : "Công ty Thiết Bị Công Nghiệp Miền Nam..."
-                  }
-                />
+                {form.costCategory === "RAW_MATERIAL" && form.docType === "PURCHASE_SLIP" ? (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                      <label style={{ margin: 0 }}>Thương lái cấp cơm dừa *</label>
+                      <div style={{ display: "inline-flex", background: "#f1f5f9", borderRadius: 6, padding: 2, border: "1px solid #e2e8f0" }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTraderMode("REGULAR");
+                            const firstReg = suppliersList.find((s) => s.traderType === "REGULAR");
+                            if (firstReg) {
+                              handleFormChange({
+                                supplierName: firstReg.name,
+                                supplierCode: firstReg.code,
+                                vehiclePlate: firstReg.vehiclePlate || form.vehiclePlate
+                              });
+                            }
+                          }}
+                          style={{
+                            border: "none",
+                            borderRadius: 4,
+                            padding: "2px 8px",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            background: traderMode === "REGULAR" ? "#059669" : "transparent",
+                            color: traderMode === "REGULAR" ? "#ffffff" : "#475569"
+                          }}
+                        >
+                          Mối quen
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTraderMode("WALK_IN");
+                            handleFormChange({ supplierName: "", supplierCode: "", vehiclePlate: "" });
+                          }}
+                          style={{
+                            border: "none",
+                            borderRadius: 4,
+                            padding: "2px 8px",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            background: traderMode === "WALK_IN" ? "#d97706" : "transparent",
+                            color: traderMode === "WALK_IN" ? "#ffffff" : "#475569"
+                          }}
+                        >
+                          Mối vãng lai
+                        </button>
+                      </div>
+                    </div>
+
+                    {traderMode === "REGULAR" ? (
+                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <select
+                          value={form.supplierName}
+                          onChange={(e) => {
+                            const selected = suppliersList.find((s) => s.name === e.target.value);
+                            handleFormChange({
+                              supplierName: e.target.value,
+                              supplierCode: selected?.code || "",
+                              vehiclePlate: selected?.vehiclePlate || form.vehiclePlate
+                            });
+                          }}
+                          style={{ flex: 1, fontWeight: 600 }}
+                        >
+                          {suppliersList.filter((s) => s.traderType === "REGULAR").length === 0 ? (
+                            <option value={form.supplierName}>{form.supplierName}</option>
+                          ) : (
+                            suppliersList
+                              .filter((s) => s.traderType === "REGULAR")
+                              .map((s) => (
+                                <option key={s.id} value={s.name}>
+                                  {s.name} {s.phone ? `(${s.phone})` : ""}
+                                </option>
+                              ))
+                          )}
+                        </select>
+                        {(() => {
+                          const activeSup = suppliersList.find((s) => s.name === form.supplierName);
+                          const zalo = normalizeZaloPhone(activeSup?.phone);
+                          if (!zalo) return null;
+                          return (
+                            <a
+                              href={`https://zalo.me/${zalo}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={`Gọi Zalo ${activeSup?.phone}`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                height: 38,
+                                padding: "0 11px",
+                                borderRadius: 6,
+                                background: "#0068FF",
+                                color: "#ffffff",
+                                fontSize: 12,
+                                fontWeight: 700,
+                                whiteSpace: "nowrap",
+                                textDecoration: "none",
+                                flexShrink: 0
+                              }}
+                            >
+                              <AppIcon name="PhoneCall" size={13} />
+                              Zalo
+                            </a>
+                          );
+                        })()}
+                      </div>
+                    ) : (
+                      <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 6 }}>
+                        <input
+                          type="text"
+                          required
+                          value={form.supplierName}
+                          onChange={(e) => handleFormChange({ supplierName: e.target.value })}
+                          placeholder="Tên thương lái vãng lai..."
+                        />
+                        <input
+                          type="text"
+                          value={walkInPhone}
+                          onChange={(e) => setWalkInPhone(e.target.value)}
+                          placeholder="SĐT / Zalo (tự lưu)"
+                        />
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <label>
+                      {form.costCategory === "OVERHEAD"
+                        ? "Chi cho ai / Người nhận tiền / Đơn vị *"
+                        : form.costCategory === "PROCESSING"
+                        ? "Đơn vị cung ứng / Nhân sự vận hành *"
+                        : form.docType === "PURCHASE_SLIP"
+                        ? "Tên Thương lái *"
+                        : "Tên Nhà cung cấp *"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={form.supplierName}
+                      onChange={(e) => handleFormChange({ supplierName: e.target.value })}
+                      placeholder={
+                        form.costCategory === "OVERHEAD"
+                          ? "VD: Nhà hàng Sông Quê (Tiếp thương lái), Anh Bảy thợ điện..."
+                          : form.docType === "PURCHASE_SLIP"
+                          ? "Thương lái Ba Dừa / Cty Điện Lực..."
+                          : "Công ty Thiết Bị Công Nghiệp Miền Nam..."
+                      }
+                    />
+                  </>
+                )}
               </div>
 
               {/* Row 2: Categorization */}
@@ -1539,7 +1695,7 @@ export default function PurchasingScreen() {
               <button
                 type="button"
                 className="button"
-                onClick={() => { setForm(INITIAL_FORM); resetAttachments(); }}
+                onClick={() => { setForm(INITIAL_FORM); setTraderMode("REGULAR"); setWalkInPhone(""); resetAttachments(); }}
               >
                 Làm mới form
               </button>
@@ -1957,6 +2113,34 @@ export default function PurchasingScreen() {
                     </div>
                     <div style={{ fontSize: "13px", color: "#475569", marginTop: "6px" }}>
                       Ngày lập: <strong>{detailInvoice.voucherDate}</strong> • Đối tác: <strong style={{ color: "#0f172a" }}>{detailInvoice.supplierName}</strong>
+                      {(() => {
+                        const sup = suppliersList.find((s) => s.name === detailInvoice.supplierName);
+                        const zalo = normalizeZaloPhone(sup?.phone);
+                        if (!zalo) return null;
+                        return (
+                          <a
+                            href={`https://zalo.me/${zalo}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{
+                              marginLeft: 8,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "2px 8px",
+                              borderRadius: 6,
+                              background: "#0068FF",
+                              color: "#ffffff",
+                              fontSize: 11,
+                              fontWeight: 700,
+                              textDecoration: "none"
+                            }}
+                          >
+                            <AppIcon name="PhoneCall" size={11} />
+                            Gọi Zalo ({sup?.phone})
+                          </a>
+                        );
+                      })()}
                     </div>
                   </div>
                   <button

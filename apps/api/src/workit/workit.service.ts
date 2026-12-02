@@ -26,6 +26,190 @@ const CASH_VOUCHER_TYPES: CashVoucherType[] = ["PT", "PC", "BN", "BC"];
 export class WorkitService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async listSuppliers(query?: { traderType?: string; q?: string }) {
+    const context = await this.ensureDefaultContext();
+    const search = query?.q?.trim().toLowerCase();
+
+    const [suppliers, vouchers] = await Promise.all([
+      this.prisma.supplier.findMany({
+        where: { organizationId: context.organization.id },
+        orderBy: [{ createdAt: "desc" }]
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: { in: ["PNK", "HDM"] }
+        },
+        include: { lines: true },
+        orderBy: { voucherDate: "desc" }
+      })
+    ]);
+
+    const statsByName = new Map<string, { count: number; rawKg: number; totalAmount: number; lastDate?: string }>();
+    for (const v of vouchers) {
+      const key = (v.supplier_name || "").trim().toLowerCase();
+      if (!key) continue;
+      const cur = statsByName.get(key) || { count: 0, rawKg: 0, totalAmount: 0, lastDate: undefined };
+      const firstLine = v.lines.find((l) => Number(l.debit_amount) > 0) || v.lines[0];
+      cur.count += 1;
+      if (v.cost_category === "RAW_MATERIAL" && firstLine?.quantity) {
+        cur.rawKg += Number(firstLine.quantity);
+      }
+      cur.totalAmount += Number(v.total_credit || 0);
+      const d = v.voucherDate.toISOString().slice(0, 10);
+      if (!cur.lastDate || d > cur.lastDate) cur.lastDate = d;
+      statsByName.set(key, cur);
+    }
+
+    return suppliers
+      .map((s) => {
+        const traderType = (s.source_record_id === "REGULAR" || s.source_record_id === "WALK_IN" || s.source_record_id === "VENDOR")
+          ? s.source_record_id
+          : (s.name.toLowerCase().includes("thương lái") ? "REGULAR" : "VENDOR");
+        const st = statsByName.get(s.name.trim().toLowerCase()) || { count: 0, rawKg: 0, totalAmount: 0, lastDate: undefined };
+        return {
+          id: s.id,
+          code: s.code,
+          name: s.name,
+          traderType,
+          phone: s.phone || undefined,
+          address: s.address || undefined,
+          vehiclePlate: s.short_name || undefined,
+          taxCode: s.taxCode || undefined,
+          status: s.status,
+          transactionCount: st.count,
+          totalRawKg: st.rawKg,
+          totalAmount: st.totalAmount,
+          lastTransactionDate: st.lastDate,
+          createdAt: s.createdAt.toISOString()
+        };
+      })
+      .filter((item) => {
+        if (query?.traderType && query.traderType !== "ALL" && item.traderType !== query.traderType) {
+          return false;
+        }
+        if (search) {
+          const hit =
+            item.name.toLowerCase().includes(search) ||
+            item.code.toLowerCase().includes(search) ||
+            (item.phone || "").toLowerCase().includes(search) ||
+            (item.address || "").toLowerCase().includes(search) ||
+            (item.vehiclePlate || "").toLowerCase().includes(search);
+          if (!hit) return false;
+        }
+        return true;
+      });
+  }
+
+  async createSupplier(input: {
+    name: string;
+    code?: string;
+    traderType?: "REGULAR" | "WALK_IN" | "VENDOR";
+    phone?: string;
+    address?: string;
+    vehiclePlate?: string;
+    taxCode?: string;
+  }) {
+    const context = await this.ensureDefaultContext();
+    const trimmedName = input.name.trim();
+    if (!trimmedName) {
+      throw new BadRequestException("Tên thương lái / đối tác không được để trống.");
+    }
+    const traderType = input.traderType || "REGULAR";
+    const prefix = traderType === "WALK_IN" ? "TLVL" : traderType === "REGULAR" ? "TL" : "NCC";
+    const rawCode = input.code?.trim() || `${prefix}-${Date.now().toString().slice(-5)}`;
+    const dup = await this.prisma.supplier.findFirst({
+      where: { organizationId: context.organization.id, code: rawCode }
+    });
+    const finalCode = dup ? `${prefix}-${Date.now().toString().slice(-6)}` : rawCode;
+
+    const created = await this.prisma.supplier.create({
+      data: {
+        id: randomUUID(),
+        organizationId: context.organization.id,
+        code: finalCode,
+        name: trimmedName,
+        phone: input.phone?.trim() || null,
+        address: input.address?.trim() || null,
+        short_name: input.vehiclePlate?.trim() || null,
+        taxCode: input.taxCode?.trim() || null,
+        source_record_id: traderType,
+        status: "active",
+        createdAt: new Date(),
+        updatedAt: new Date()
+      }
+    });
+
+    return {
+      id: created.id,
+      code: created.code,
+      name: created.name,
+      traderType,
+      phone: created.phone || undefined,
+      address: created.address || undefined,
+      vehiclePlate: created.short_name || undefined,
+      taxCode: created.taxCode || undefined,
+      status: created.status
+    };
+  }
+
+  async updateSupplier(
+    id: string,
+    input: {
+      name?: string;
+      code?: string;
+      traderType?: "REGULAR" | "WALK_IN" | "VENDOR";
+      phone?: string;
+      address?: string;
+      vehiclePlate?: string;
+      taxCode?: string;
+    }
+  ) {
+    const existing = await this.prisma.supplier.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException("Không tìm thấy thương lái / đối tác.");
+    }
+
+    const updated = await this.prisma.supplier.update({
+      where: { id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+        ...(input.code !== undefined ? { code: input.code.trim() } : {}),
+        ...(input.traderType !== undefined ? { source_record_id: input.traderType } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone.trim() || null } : {}),
+        ...(input.address !== undefined ? { address: input.address.trim() || null } : {}),
+        ...(input.vehiclePlate !== undefined ? { short_name: input.vehiclePlate.trim() || null } : {}),
+        ...(input.taxCode !== undefined ? { taxCode: input.taxCode.trim() || null } : {}),
+        updatedAt: new Date()
+      }
+    });
+
+    return {
+      id: updated.id,
+      code: updated.code,
+      name: updated.name,
+      traderType: updated.source_record_id || "REGULAR",
+      phone: updated.phone || undefined,
+      address: updated.address || undefined,
+      vehiclePlate: updated.short_name || undefined
+    };
+  }
+
+  async deleteSupplier(id: string) {
+    const existing = await this.prisma.supplier.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException("Không tìm thấy thương lái / đối tác.");
+    }
+    const lineCount = await this.prisma.voucherLine.count({ where: { supplier_id: id } });
+    if (lineCount > 0) {
+      throw new BadRequestException(
+        `Không thể xóa "${existing.name}" vì đã phát sinh ${lineCount} dòng chứng từ kế toán. Hãy chỉnh sửa thông tin thay vì xóa.`
+      );
+    }
+    await this.prisma.supplier.delete({ where: { id } });
+    return { deleted: true, id };
+  }
+
   listModules() {
     return workitModules;
   }
@@ -1723,12 +1907,23 @@ export class WorkitService {
         });
         if (sup) {
           supplierId = sup.id;
+          if ((input.supplierPhone && !sup.phone) || (input.vehiclePlate && !sup.short_name)) {
+            await tx.supplier.update({
+              where: { id: sup.id },
+              data: {
+                ...(input.supplierPhone && !sup.phone ? { phone: input.supplierPhone.trim() } : {}),
+                ...(input.vehiclePlate && !sup.short_name ? { short_name: input.vehiclePlate.trim() } : {})
+              }
+            });
+          }
         } else {
-          const uniqueCode = input.supplierCode || `NCC-${Date.now().toString().slice(-6)}`;
+          const resolvedTraderType = input.traderType || (input.costCategory === "RAW_MATERIAL" ? "WALK_IN" : "VENDOR");
+          const codePrefix = resolvedTraderType === "WALK_IN" ? "TLVL" : resolvedTraderType === "REGULAR" ? "TL" : "NCC";
+          const uniqueCode = input.supplierCode || `${codePrefix}-${Date.now().toString().slice(-6)}`;
           const existingCode = await tx.supplier.findFirst({
             where: { organizationId: context.organization.id, code: uniqueCode }
           });
-          const safeCode = existingCode ? `NCC-${Date.now().toString().slice(-6)}` : uniqueCode;
+          const safeCode = existingCode ? `${codePrefix}-${Date.now().toString().slice(-6)}` : uniqueCode;
 
           const newSup = await tx.supplier.create({
             data: {
@@ -1737,6 +1932,10 @@ export class WorkitService {
               code: safeCode,
               name: input.supplierName,
               taxCode: input.taxCode || null,
+              phone: input.supplierPhone?.trim() || null,
+              address: input.supplierAddress?.trim() || null,
+              short_name: input.vehiclePlate?.trim() || null,
+              source_record_id: resolvedTraderType,
               status: "active",
               createdAt: new Date(),
               updatedAt: new Date()
@@ -3191,6 +3390,9 @@ export type CreatePurchasingInvoiceInput = {
   voucherDate: string;
   supplierName: string;
   supplierCode?: string;
+  traderType?: "REGULAR" | "WALK_IN" | "VENDOR";
+  supplierPhone?: string;
+  supplierAddress?: string;
   taxCode?: string;
   invoiceSeries?: string;
   invoiceTemplate?: string;

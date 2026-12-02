@@ -164,6 +164,25 @@ export type CostCategory = "RAW_MATERIAL" | "PROCESSING" | "OVERHEAD";
 export type ProcessStage = "EP" | "LOC" | "DONG_PHUY";
 export type AllocationMode = "BATCH" | "PERIOD";
 
+export type TraderType = "REGULAR" | "WALK_IN" | "VENDOR";
+
+export interface TraderSupplierItem {
+  id: string;
+  code: string;
+  name: string;
+  traderType: TraderType;
+  phone?: string;
+  address?: string;
+  vehiclePlate?: string;
+  taxCode?: string;
+  status: string;
+  transactionCount: number;
+  totalRawKg: number;
+  totalAmount: number;
+  lastTransactionDate?: string;
+  createdAt: string;
+}
+
 export interface PurchasingAttachmentItem {
   id?: string;
   fileName: string;
