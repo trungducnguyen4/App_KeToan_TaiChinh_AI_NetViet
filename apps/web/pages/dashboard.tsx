@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
 import { PeriodFilter, PeriodFilterValue, filterByPeriod } from "../components/period-filter";
+import { fetchApi } from "../lib/api";
 
 interface DashboardData {
   purchasing: any[];
@@ -60,12 +61,12 @@ export default function DashboardPage() {
       try {
         setLoading(true);
         const [purchasingRes, batchesRes, salesRes, cashRes, costRes, yieldsRes] = await Promise.all([
-          fetch("http://localhost:4000/api/purchasing/invoices").then((r) => r.json()).catch(() => []),
-          fetch("http://localhost:4000/api/production/batches").then((r) => r.json()).catch(() => []),
-          fetch("http://localhost:4000/api/sales/invoices").then((r) => r.json()).catch(() => []),
-          fetch("http://localhost:4000/api/cash/dashboard").then((r) => r.json()).catch(() => null),
-          fetch("http://localhost:4000/api/cost-accounting/summary").then((r) => r.json()).catch(() => null),
-          fetch("http://localhost:4000/api/production/supplier-yields").then((r) => r.json()).catch(() => [])
+          fetchApi<any[]>("/purchasing/invoices").catch(() => []),
+          fetchApi<any[]>("/production/batches").catch(() => []),
+          fetchApi<any[]>("/sales/invoices").catch(() => []),
+          fetchApi<any>("/cash/dashboard").catch(() => null),
+          fetchApi<any>("/cost-accounting/summary").catch(() => null),
+          fetchApi<any[]>("/production/supplier-yields").catch(() => [])
         ]);
 
         setRawData({

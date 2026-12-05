@@ -10,6 +10,7 @@ import {
   OnModuleInit
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { invalidateWorkitContextCache } from "./workit.service";
 
 export interface AuditLogQuery {
   q?: string;
@@ -62,7 +63,20 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
     return dir;
   }
 
+  private defaultContextCache: { value: { organization: any; user: any }; expiresAt: number } | null = null;
+  private readonly contextCacheTtlMs = 5 * 60_000;
+
+  private invalidateContextCaches() {
+    this.defaultContextCache = null;
+    invalidateWorkitContextCache();
+  }
+
   private async ensureDefaultContext() {
+    const now = Date.now();
+    if (this.defaultContextCache && this.defaultContextCache.expiresAt > now) {
+      return this.defaultContextCache.value;
+    }
+
     let organization = await this.prisma.organization.findFirst({
       where: { code: "DEFAULT" }
     });
@@ -84,7 +98,9 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
         orderBy: { createdAt: "asc" }
       }));
 
-    return { organization, user };
+    const result = { organization, user };
+    this.defaultContextCache = { value: result, expiresAt: now + this.contextCacheTtlMs };
+    return result;
   }
 
   // =========================================================================
@@ -522,8 +538,13 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
       } catch (err) {
         this.logger.warn(`Không thể xóa file backup cũ ${old.filePath}: ${String(err)}`);
       }
-      await this.prisma.backupSnapshot.delete({ where: { id: old.id } });
     }
+
+    await this.prisma.backupSnapshot.deleteMany({
+      where: {
+        id: { in: toDelete.map((x) => x.id) }
+      }
+    });
   }
 
   async getBackupFile(id: string): Promise<{ absolutePath: string; fileName: string }> {
@@ -765,6 +786,8 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
           }
         });
     });
+
+    this.invalidateContextCaches();
 
     return {
       restored: true,

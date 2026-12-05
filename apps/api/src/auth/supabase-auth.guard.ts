@@ -14,14 +14,76 @@ export interface AuthenticatedRequestUser {
   roles: string[];
 }
 
+interface CachedDbUser {
+  id: string;
+  organizationId: string;
+  username: string;
+  fullName: string;
+  email: string | null;
+}
+
+const AUTH_USER_CACHE_TTL_MS = 60_000;
+const AUTH_USER_CACHE_MAX_SIZE = 500;
+
 @Injectable()
 export class SupabaseAuthGuard implements CanActivate {
   private jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+  private readonly userCache = new Map<string, { user: CachedDbUser | null; expiresAt: number }>();
 
   constructor(
     private readonly reflector: Reflector,
     private readonly prisma: PrismaService
   ) {}
+
+  invalidateUserCache(authUserId?: string) {
+    if (authUserId) {
+      this.userCache.delete(authUserId);
+    } else {
+      this.userCache.clear();
+    }
+  }
+
+  private async resolveDbUser(authUserId: string, email: string | null): Promise<CachedDbUser | null> {
+    if (!authUserId) return null;
+
+    const now = Date.now();
+    const cached = this.userCache.get(authUserId);
+    if (cached && cached.expiresAt > now) {
+      return cached.user;
+    }
+
+    // Prefer unique index lookup on uq_users_auth_user_id before falling back to email
+    let dbUser = await this.prisma.user.findUnique({
+      where: { authUserId },
+      select: {
+        id: true,
+        organizationId: true,
+        username: true,
+        fullName: true,
+        email: true
+      }
+    });
+
+    if (!dbUser && email) {
+      dbUser = await this.prisma.user.findFirst({
+        where: { email },
+        select: {
+          id: true,
+          organizationId: true,
+          username: true,
+          fullName: true,
+          email: true
+        }
+      });
+    }
+
+    if (this.userCache.size >= AUTH_USER_CACHE_MAX_SIZE) {
+      const oldestKey = this.userCache.keys().next().value;
+      if (oldestKey) this.userCache.delete(oldestKey);
+    }
+    this.userCache.set(authUserId, { user: dbUser, expiresAt: now + AUTH_USER_CACHE_TTL_MS });
+    return dbUser;
+  }
 
   private getJwks(supabaseUrl: string) {
     if (!this.jwks) {
@@ -79,16 +141,7 @@ export class SupabaseAuthGuard implements CanActivate {
         ? appMeta.roles.filter((r): r is string => typeof r === "string")
         : [];
 
-      const dbUser = authUserId
-        ? await this.prisma.user.findFirst({
-            where: {
-              OR: [
-                { authUserId },
-                ...(email ? [{ email }] : [])
-              ]
-            }
-          })
-        : null;
+      const dbUser = await this.resolveDbUser(authUserId, email);
 
       request.user = {
         authUserId,
