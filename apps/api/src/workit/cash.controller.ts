@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import type { Response } from "express";
 import { Type } from "class-transformer";
 import {
   IsArray,
@@ -197,8 +198,37 @@ export class CashController {
   constructor(private readonly workit: WorkitService) {}
 
   @Get("vouchers")
-  listVouchers(@Query("q") q?: string, @Query("status") status?: string, @Query("type") type?: "PT" | "PC" | "BN" | "BC") {
-    return this.workit.listCashVouchers({ q, status, type });
+  listVouchers(
+    @Query("q") q?: string,
+    @Query("status") status?: string,
+    @Query("type") type?: "PT" | "PC" | "BN" | "BC",
+    @Query("sourceModule") sourceModule?: "PURCHASING" | "SALES" | "STANDALONE",
+    @Query("taxCompliance") taxCompliance?: string,
+    @Query("fromDate") fromDate?: string,
+    @Query("toDate") toDate?: string
+  ) {
+    return this.workit.listCashVouchers({ q, status, type, sourceModule, taxCompliance, fromDate, toDate });
+  }
+
+  @Get("unpaid-invoices")
+  listUnpaidInvoices(@Query("direction") direction?: "IN" | "OUT") {
+    return this.workit.listUnpaidInvoicesForCash(direction);
+  }
+
+  @Get("export-tax-ledger")
+  async exportTaxLedger(
+    @Res() res: Response,
+    @Query("q") q?: string,
+    @Query("type") type?: "PT" | "PC" | "BN" | "BC",
+    @Query("sourceModule") sourceModule?: "PURCHASING" | "SALES" | "STANDALONE",
+    @Query("taxCompliance") taxCompliance?: string,
+    @Query("fromDate") fromDate?: string,
+    @Query("toDate") toDate?: string
+  ) {
+    const result = await this.workit.exportCashTaxLedgerCsv({ q, type, sourceModule, taxCompliance, fromDate, toDate });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${result.fileName}"`);
+    res.send(result.content);
   }
 
   @Get("vouchers/:id")

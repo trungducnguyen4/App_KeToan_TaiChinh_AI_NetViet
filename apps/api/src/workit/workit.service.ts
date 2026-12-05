@@ -290,19 +290,52 @@ export class WorkitService {
     };
   }
 
-  async listCashVouchers(query?: { q?: string; status?: string; type?: CashVoucherType }) {
+  private resolveTaxComplianceStatus(
+    voucherType: string,
+    linkedInvoice?: { voucherType: string; doc_type: string | null }
+  ): "COMPLIANT_NON_CASH" | "WARNING_CASH_ON_VAT" | "VALID_SLIP_PAYMENT" | "STANDALONE" {
+    if (!linkedInvoice) return "STANDALONE";
+    const isVatInput = linkedInvoice.voucherType === "HDM" || linkedInvoice.doc_type === "VAT_INVOICE";
+    if (linkedInvoice.voucherType === "HDM" && voucherType === "PC") {
+      return "WARNING_CASH_ON_VAT";
+    }
+    if (isVatInput && (voucherType === "BN" || voucherType === "BC")) {
+      return "COMPLIANT_NON_CASH";
+    }
+    if (linkedInvoice.voucherType === "PNK" || linkedInvoice.voucherType === "HDB") {
+      return "VALID_SLIP_PAYMENT";
+    }
+    return "STANDALONE";
+  }
+
+  async listCashVouchers(query?: {
+    q?: string;
+    status?: string;
+    type?: CashVoucherType;
+    sourceModule?: "PURCHASING" | "SALES" | "STANDALONE";
+    taxCompliance?: string;
+    fromDate?: string;
+    toDate?: string;
+  }) {
     const context = await this.ensureDefaultContext();
     const search = query?.q?.trim();
+    const dateFilter: Prisma.DateTimeFilter = {};
+    if (query?.fromDate) dateFilter.gte = new Date(`${query.fromDate}T00:00:00.000Z`);
+    if (query?.toDate) dateFilter.lte = new Date(`${query.toDate}T23:59:59.999Z`);
+
     const vouchers = await this.prisma.voucher.findMany({
       where: {
         organizationId: context.organization.id,
         voucherType: query?.type ? query.type : { in: CASH_VOUCHER_TYPES },
         status: query?.status,
+        ...(query?.fromDate || query?.toDate ? { voucherDate: dateFilter } : {}),
         ...(search ? {
           OR: [
             { voucherNo: { contains: search } },
             { description: { contains: search } },
-            { reference_invoice_no: { contains: search } }
+            { reference_invoice_no: { contains: search } },
+            { supplier_name: { contains: search } },
+            { tax_code: { contains: search } }
           ]
         } : {})
       },
@@ -313,7 +346,232 @@ export class WorkitService {
       ]
     });
 
-    return vouchers.map((voucher) => this.mapVoucherRecord(voucher));
+    const refNos = Array.from(
+      new Set(vouchers.map((v) => v.reference_invoice_no).filter((x): x is string => Boolean(x)))
+    );
+
+    const linkedInvoices = refNos.length > 0
+      ? await this.prisma.voucher.findMany({
+          where: {
+            organizationId: context.organization.id,
+            voucherType: { in: ["HDM", "PNK", "HDB"] },
+            voucherNo: { in: refNos }
+          },
+          select: {
+            id: true,
+            voucherType: true,
+            voucherNo: true,
+            voucherDate: true,
+            doc_type: true,
+            invoice_series: true,
+            tax_code: true,
+            supplier_name: true,
+            total_debit: true,
+            total_credit: true
+          }
+        })
+      : [];
+
+    const invoiceByNo = new Map(linkedInvoices.map((inv) => [inv.voucherNo, inv]));
+
+    let mapped = vouchers.map((voucher) => {
+      const base = this.mapVoucherRecord(voucher);
+      const linked = voucher.reference_invoice_no ? invoiceByNo.get(voucher.reference_invoice_no) : undefined;
+      const sourceModule: "PURCHASING" | "SALES" | "STANDALONE" = linked
+        ? linked.voucherType === "HDB"
+          ? "SALES"
+          : "PURCHASING"
+        : "STANDALONE";
+
+      return {
+        ...base,
+        counterpartyName: base.counterpartyName || linked?.supplier_name || undefined,
+        taxCode: base.taxCode || linked?.tax_code || undefined,
+        invoiceSeries: base.invoiceSeries || linked?.invoice_series || undefined,
+        sourceModule,
+        sourceDocType: (linked?.doc_type as "VAT_INVOICE" | "PURCHASE_SLIP" | "SALES_RECEIPT" | null) ?? null,
+        sourceVoucherId: linked?.id,
+        sourceVoucherType: linked?.voucherType,
+        invoiceTotalAmount: linked ? Number(linked.total_credit || linked.total_debit || 0) : undefined,
+        invoiceDate: linked ? linked.voucherDate.toISOString().slice(0, 10) : undefined,
+        taxComplianceStatus: this.resolveTaxComplianceStatus(voucher.voucherType, linked)
+      };
+    });
+
+    if (query?.sourceModule) {
+      mapped = mapped.filter((item) => item.sourceModule === query.sourceModule);
+    }
+    if (query?.taxCompliance && query.taxCompliance !== "ALL") {
+      mapped = mapped.filter((item) => item.taxComplianceStatus === query.taxCompliance);
+    }
+
+    return mapped;
+  }
+
+  async listUnpaidInvoicesForCash(direction?: "IN" | "OUT") {
+    const context = await this.ensureDefaultContext();
+    const targetTypes =
+      direction === "IN"
+        ? ["HDM", "PNK"]
+        : direction === "OUT"
+          ? ["HDB"]
+          : ["HDM", "PNK", "HDB"];
+
+    const invoices = await this.prisma.voucher.findMany({
+      where: {
+        organizationId: context.organization.id,
+        voucherType: { in: targetTypes }
+      },
+      select: {
+        id: true,
+        voucherType: true,
+        voucherNo: true,
+        voucherDate: true,
+        due_date: true,
+        doc_type: true,
+        invoice_series: true,
+        tax_code: true,
+        supplier_name: true,
+        description: true,
+        total_debit: true,
+        total_credit: true
+      },
+      orderBy: { voucherDate: "desc" }
+    });
+
+    const voucherNos = invoices.map((i) => i.voucherNo);
+    const payments = voucherNos.length > 0
+      ? await this.prisma.voucher.findMany({
+          where: {
+            organizationId: context.organization.id,
+            voucherType: { in: CASH_VOUCHER_TYPES },
+            reference_invoice_no: { in: voucherNos }
+          },
+          select: {
+            reference_invoice_no: true,
+            total_debit: true,
+            total_credit: true
+          }
+        })
+      : [];
+
+    const paidByNo = new Map<string, number>();
+    for (const p of payments) {
+      if (!p.reference_invoice_no) continue;
+      const cur = paidByNo.get(p.reference_invoice_no) || 0;
+      paidByNo.set(p.reference_invoice_no, cur + Number(p.total_debit || p.total_credit || 0));
+    }
+
+    return invoices
+      .map((inv) => {
+        const totalAmount = Number(inv.total_credit || inv.total_debit || 0);
+        const paidAmount = paidByNo.get(inv.voucherNo) || 0;
+        const remainingAmount = Math.max(0, totalAmount - paidAmount);
+        const isSales = inv.voucherType === "HDB";
+        const isVatInvoice = inv.voucherType === "HDM" || inv.doc_type === "VAT_INVOICE";
+        return {
+          id: inv.id,
+          direction: isSales ? ("OUT" as const) : ("IN" as const),
+          voucherType: inv.voucherType,
+          voucherNo: inv.voucherNo,
+          voucherDate: inv.voucherDate.toISOString().slice(0, 10),
+          dueDate: inv.due_date ? inv.due_date.toISOString().slice(0, 10) : undefined,
+          docType: inv.doc_type || (isSales ? "SALES_RECEIPT" : "PURCHASE_SLIP"),
+          invoiceSeries: inv.invoice_series || undefined,
+          taxCode: inv.tax_code || undefined,
+          counterpartyName: inv.supplier_name || (isSales ? "Khách lẻ" : "Thương lái / NCC"),
+          description: inv.description || "",
+          totalAmount,
+          paidAmount,
+          remainingAmount,
+          requiresNonCashForTax: inv.voucherType === "HDM" && isVatInvoice,
+          recommendedVoucherType: isSales
+            ? isVatInvoice
+              ? "BC"
+              : "PT"
+            : isVatInvoice
+              ? "BN"
+              : "PC"
+        };
+      })
+      .filter((inv) => inv.remainingAmount > 0);
+  }
+
+  async exportCashTaxLedgerCsv(query?: {
+    q?: string;
+    type?: CashVoucherType;
+    sourceModule?: "PURCHASING" | "SALES" | "STANDALONE";
+    taxCompliance?: string;
+    fromDate?: string;
+    toDate?: string;
+  }): Promise<{ fileName: string; content: string }> {
+    const items = await this.listCashVouchers(query);
+    const escapeCsv = (val: unknown) => {
+      const str = val === null || val === undefined ? "" : String(val);
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+    const complianceLabel = (status?: string) => {
+      switch (status) {
+        case "COMPLIANT_NON_CASH":
+          return "Hợp lệ Thuế (UNC Ngân hàng)";
+        case "WARNING_CASH_ON_VAT":
+          return "CẢNH BÁO THUẾ: Chi tiền mặt cho HĐ VAT";
+        case "VALID_SLIP_PAYMENT":
+          return "Hợp lệ (Bảng kê / Bán lẻ)";
+        default:
+          return "Thu chi nội bộ ngoài HĐ";
+      }
+    };
+    const sourceLabel = (src?: string) => {
+      if (src === "PURCHASING") return "HĐ Đầu vào / Thu mua";
+      if (src === "SALES") return "HĐ Đầu ra / Bán hàng";
+      return "Ngoài hóa đơn";
+    };
+
+    const header = [
+      "Ngày chứng từ",
+      "Số chứng từ",
+      "Loại (PT/PC/BC/BN)",
+      "Kênh thanh toán",
+      "Sổ quỹ / TK Ngân hàng",
+      "Nguồn đồng bộ",
+      "Số hóa đơn gốc",
+      "Ký hiệu HĐ",
+      "MST đối tác",
+      "Tên đối tượng",
+      "Diễn giải",
+      "TK Nợ",
+      "TK Có",
+      "Số tiền (VNĐ)",
+      "Trạng thái tuân thủ Thuế"
+    ].join(",");
+
+    const rows = items.map((item) => {
+      const firstLine = item.lines?.[0];
+      return [
+        escapeCsv(item.voucherDate),
+        escapeCsv(item.voucherNo),
+        escapeCsv(item.voucherType),
+        escapeCsv(item.paymentChannel === "bank" ? "Ngân hàng" : "Tiền mặt"),
+        escapeCsv(item.bankAccountCode || item.cashBookCode || ""),
+        escapeCsv(sourceLabel(item.sourceModule)),
+        escapeCsv(item.referenceInvoiceNo || ""),
+        escapeCsv(item.invoiceSeries || ""),
+        escapeCsv(item.taxCode || ""),
+        escapeCsv(item.counterpartyName || ""),
+        escapeCsv(item.content || ""),
+        escapeCsv(firstLine?.debitAccount || ""),
+        escapeCsv(firstLine?.creditAccount || ""),
+        escapeCsv(item.amount),
+        escapeCsv(complianceLabel(item.taxComplianceStatus))
+      ].join(",");
+    });
+
+    const dateTag = new Date().toISOString().slice(0, 10);
+    return {
+      fileName: `so-thu-chi-thue-${dateTag}.csv`,
+      content: "\uFEFF" + [header, ...rows].join("\r\n")
+    };
   }
 
   async getCashVoucher(id: string) {
@@ -348,6 +606,16 @@ export class WorkitService {
         : null;
       const counterparty = await this.ensureCounterparty(tx, context.organization.id, input);
 
+      const linkedInvoice = input.referenceInvoiceNo
+        ? await tx.voucher.findFirst({
+            where: {
+              organizationId: context.organization.id,
+              voucherType: { in: ["HDM", "PNK", "HDB"] },
+              voucherNo: input.referenceInvoiceNo
+            }
+          })
+        : null;
+
       const created = await tx.voucher.create({
         data: {
           id: randomUUID(),
@@ -366,6 +634,9 @@ export class WorkitService {
           bank_account_id: bankAccountId,
           counterparty_type: counterparty.type,
           reference_invoice_no: input.referenceInvoiceNo,
+          supplier_name: input.counterpartyName || linkedInvoice?.supplier_name || null,
+          tax_code: linkedInvoice?.tax_code || null,
+          invoice_series: linkedInvoice?.invoice_series || null,
           matched_amount: 0,
           reconciliation_status: input.paymentChannel === "bank" ? MatchingStatus.unmatched : MatchingStatus.matched,
           total_debit: input.amount,
@@ -376,6 +647,16 @@ export class WorkitService {
           updatedAt: new Date()
         }
       });
+
+      if (linkedInvoice) {
+        await tx.voucher.update({
+          where: { id: linkedInvoice.id },
+          data: {
+            matched_amount: { increment: input.amount },
+            status: "posted"
+          }
+        });
+      }
 
       await tx.voucherLine.createMany({
         data: await this.buildVoucherLineRows(tx, context.organization.id, created.id, input.lines, {
@@ -497,12 +778,12 @@ export class WorkitService {
 
   async getCashDashboard() {
     const context = await this.ensureDefaultContext();
-    const [vouchers, pendingApprovals, unmatchedStatements] = await this.prisma.$transaction([
+    const [vouchers, pendingApprovals, unmatchedStatements, vatInputInvoices, allInvoices, allPayments] = await Promise.all([
       this.prisma.voucher.groupBy({
         by: ["voucherType"],
         where: {
           organizationId: context.organization.id,
-          voucherType: { in: CASH_VOUCHER_TYPES }
+          voucherType: { in: [...CASH_VOUCHER_TYPES, "GOP_VON", "BC_VON"] }
         },
         orderBy: {
           voucherType: "asc"
@@ -526,37 +807,109 @@ export class WorkitService {
             in: [MatchingStatus.unmatched, MatchingStatus.partial]
           }
         }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: "HDM"
+        },
+        select: { voucherNo: true, total_credit: true }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: { in: ["HDM", "PNK", "HDB"] }
+        },
+        select: { voucherType: true, voucherNo: true, total_credit: true, total_debit: true }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: { in: CASH_VOUCHER_TYPES },
+          reference_invoice_no: { not: null }
+        },
+        select: { voucherType: true, reference_invoice_no: true, total_debit: true, total_credit: true }
       })
     ]);
 
     const sumByType = (type: string) =>
       Number(vouchers.find((item) => item.voucherType === type)?._sum?.total_debit ?? 0);
-    const cashBalance = sumByType("PT") - sumByType("PC");
-    const bankBalance = sumByType("BC") - sumByType("BN");
+    const countByType = (type: string) =>
+      vouchers.find((item) => item.voucherType === type)?._count ?? 0;
+
+    const cashCapitalIn = sumByType("GOP_VON");
+    const bankCapitalIn = sumByType("BC_VON");
+    const cashBalance = sumByType("PT") + cashCapitalIn - sumByType("PC");
+    const bankBalance = sumByType("BC") + bankCapitalIn - sumByType("BN");
+
+    // Compute VAT input compliance & unpaid invoice counts
+    const paymentsByRef = new Map<string, Array<{ voucherType: string; amount: number }>>();
+    for (const p of allPayments) {
+      if (!p.reference_invoice_no) continue;
+      const arr = paymentsByRef.get(p.reference_invoice_no) || [];
+      arr.push({ voucherType: p.voucherType, amount: Number(p.total_debit || p.total_credit || 0) });
+      paymentsByRef.set(p.reference_invoice_no, arr);
+    }
+
+    let vatInputPaidByBank = 0;
+    let vatInputPaidByCashWarning = 0;
+    let vatInputUnpaid = 0;
+    for (const hdm of vatInputInvoices) {
+      const pays = paymentsByRef.get(hdm.voucherNo) || [];
+      if (pays.some((p) => p.voucherType === "PC")) {
+        vatInputPaidByCashWarning += 1;
+      } else if (pays.some((p) => p.voucherType === "BN")) {
+        vatInputPaidByBank += 1;
+      } else {
+        vatInputUnpaid += 1;
+      }
+    }
+
+    let unpaidPayablesCount = 0;
+    let unpaidPayablesAmount = 0;
+    let unpaidReceivablesCount = 0;
+    let unpaidReceivablesAmount = 0;
+    for (const inv of allInvoices) {
+      const total = Number(inv.total_credit || inv.total_debit || 0);
+      const paid = (paymentsByRef.get(inv.voucherNo) || []).reduce((s, p) => s + p.amount, 0);
+      const rem = Math.max(0, total - paid);
+      if (rem > 0) {
+        if (inv.voucherType === "HDB") {
+          unpaidReceivablesCount += 1;
+          unpaidReceivablesAmount += rem;
+        } else {
+          unpaidPayablesCount += 1;
+          unpaidPayablesAmount += rem;
+        }
+      }
+    }
+
     const metrics = [
       {
         label: "Số dư quỹ tiền mặt",
         value: this.formatCompactCurrency(cashBalance),
-        hint: `${vouchers.find((item) => item.voucherType === "PT")?._count ?? 0} PT / ${vouchers.find((item) => item.voucherType === "PC")?._count ?? 0} PC`,
-        tone: "green"
+        hint: `${countByType("PT")} PT / ${countByType("PC")} PC${cashCapitalIn > 0 ? ` (+${this.formatCompactCurrency(cashCapitalIn)} vốn)` : ""}`,
+        tone: cashBalance >= 0 ? "green" : "red"
       },
       {
         label: "Số dư tiền gửi NH",
         value: this.formatCompactCurrency(bankBalance),
-        hint: `${vouchers.find((item) => item.voucherType === "BC")?._count ?? 0} BC / ${vouchers.find((item) => item.voucherType === "BN")?._count ?? 0} BN`,
+        hint: `${countByType("BC")} BC / ${countByType("BN")} BN${bankCapitalIn > 0 ? ` (+${this.formatCompactCurrency(bankCapitalIn)} vốn)` : ""}`,
         tone: "blue"
       },
       {
-        label: "Dòng cần đối chiếu",
-        value: `${unmatchedStatements}`,
-        hint: "Dòng sao kê chưa khớp",
-        tone: "amber"
+        label: "Hồ sơ Thuế GTGT (HDM)",
+        value: `${vatInputPaidByBank}/${vatInputInvoices.length} HĐ có UNC`,
+        hint: vatInputPaidByCashWarning > 0
+          ? `${vatInputPaidByCashWarning} HĐ chi tiền mặt (Cảnh báo)`
+          : `${vatInputUnpaid} HĐ VAT chưa thanh toán`,
+        tone: vatInputPaidByCashWarning > 0 ? "red" : "amber"
       },
       {
-        label: "Chứng từ chờ duyệt",
-        value: `${pendingApprovals}`,
-        hint: "Chứng từ cần xử lý trong ngày",
-        tone: "red"
+        label: "HĐ chờ thanh toán",
+        value: `${unpaidPayablesCount + unpaidReceivablesCount} HĐ`,
+        hint: `${unpaidPayablesCount} Đầu vào / ${unpaidReceivablesCount} Đầu ra`,
+        tone: "amber"
       }
     ] as typeof cashDashboardMetrics;
 
@@ -564,10 +917,26 @@ export class WorkitService {
       metrics,
       rawCashBalance: cashBalance,
       rawBankBalance: bankBalance,
+      cashInTotal: sumByType("PT"),
+      cashOutTotal: sumByType("PC"),
+      bankInTotal: sumByType("BC"),
+      bankOutTotal: sumByType("BN"),
+      cashCapitalIn,
+      bankCapitalIn,
       vouchersByType: CASH_VOUCHER_TYPES.map((type) => ({
         type,
-        count: vouchers.find((item) => item.voucherType === type)?._count ?? 0
+        count: countByType(type)
       })),
+      taxCompliance: {
+        totalVatInputInvoices: vatInputInvoices.length,
+        vatInputPaidByBank,
+        vatInputPaidByCashWarning,
+        vatInputUnpaid,
+        unpaidPayablesCount,
+        unpaidPayablesAmount,
+        unpaidReceivablesCount,
+        unpaidReceivablesAmount
+      },
       unmatchedStatements,
       pendingApprovals
     };
@@ -1438,7 +1807,9 @@ export class WorkitService {
       reconciliationStatus: this.mapMatchingStatus(voucher.reconciliation_status),
       referenceInvoiceNo: voucher.reference_invoice_no ?? undefined,
       counterpartyCode: firstCounterparty?.customers?.code ?? firstCounterparty?.suppliers?.code ?? undefined,
-      counterpartyName: firstCounterparty?.customers?.name ?? firstCounterparty?.suppliers?.name ?? undefined,
+      counterpartyName: firstCounterparty?.customers?.name ?? firstCounterparty?.suppliers?.name ?? voucher.supplier_name ?? undefined,
+      taxCode: voucher.tax_code ?? undefined,
+      invoiceSeries: voucher.invoice_series ?? undefined,
       content: voucher.description ?? "",
       amount: Number(voucher.total_debit),
       status: voucher.status,
@@ -2247,6 +2618,9 @@ export class WorkitService {
           bank_account_id: bankAccountId,
           counterparty_type: CounterpartyType.supplier,
           reference_invoice_no: invoice.voucherNo,
+          supplier_name: invoice.supplier_name,
+          tax_code: invoice.tax_code,
+          invoice_series: invoice.invoice_series,
           total_debit: amount,
           total_credit: amount,
           createdBy: context.user.id,
@@ -2291,7 +2665,7 @@ export class WorkitService {
       await tx.voucher.update({
         where: { id: invoiceId },
         data: {
-          matched_amount: amount,
+          matched_amount: { increment: amount },
           status: "posted"
         }
       });
@@ -3096,6 +3470,13 @@ export class WorkitService {
         ? `Thu tiền bán hàng theo hóa đơn ${invoice.voucherNo} từ khách ${invoice.supplier_name || ""}`
         : `Thu tiền bán hàng (Đợt ${paymentSeq}) theo hóa đơn ${invoice.voucherNo} từ khách ${invoice.supplier_name || ""}`);
 
+      const cashBookId = input.paymentChannel === "cash"
+        ? await this.ensureCashBook(tx, context.organization.id, "QUY-XUONG")
+        : null;
+      const bankAccountId = input.paymentChannel === "bank"
+        ? await this.ensureBankAccount(tx, context.organization.id, "VCB-001", context.organization.name)
+        : null;
+
       const paymentVoucher = await tx.voucher.create({
         data: {
           id: randomUUID(),
@@ -3110,12 +3491,15 @@ export class WorkitService {
           approval_status: "approved",
           description: desc,
           payment_channel: input.paymentChannel === "cash" ? PaymentChannel.cash : PaymentChannel.bank,
+          cash_book_id: cashBookId,
+          bank_account_id: bankAccountId,
           counterparty_type: CounterpartyType.customer,
           reference_invoice_no: invoice.voucherNo,
           total_debit: paymentAmount,
           total_credit: paymentAmount,
           supplier_name: invoice.supplier_name,
           tax_code: invoice.tax_code,
+          invoice_series: invoice.invoice_series,
           createdBy: context.user.id,
           updated_by: context.user.id,
           createdAt: new Date(),
