@@ -22,6 +22,13 @@ import { PrismaService } from "../prisma/prisma.service";
 
 const CASH_VOUCHER_TYPES: CashVoucherType[] = ["PT", "PC", "BN", "BC"];
 
+const DEFAULT_CONTEXT_CACHE_TTL_MS = 5 * 60_000;
+const defaultContextCache = new Map<string, { value: { organization: any; user: any }; expiresAt: number }>();
+
+export function invalidateWorkitContextCache() {
+  defaultContextCache.clear();
+}
+
 @Injectable()
 export class WorkitService {
   constructor(private readonly prisma: PrismaService) {}
@@ -490,7 +497,7 @@ export class WorkitService {
 
   async getCashDashboard() {
     const context = await this.ensureDefaultContext();
-    const [vouchers, pendingApprovals, unmatchedStatements, cashIn, cashOut, bankIn, bankOut] = await this.prisma.$transaction([
+    const [vouchers, pendingApprovals, unmatchedStatements] = await this.prisma.$transaction([
       this.prisma.voucher.groupBy({
         by: ["voucherType"],
         where: {
@@ -500,7 +507,8 @@ export class WorkitService {
         orderBy: {
           voucherType: "asc"
         },
-        _count: true
+        _count: true,
+        _sum: { total_debit: true }
       }),
       this.prisma.approvalInstance.count({
         where: {
@@ -518,39 +526,13 @@ export class WorkitService {
             in: [MatchingStatus.unmatched, MatchingStatus.partial]
           }
         }
-      }),
-      this.prisma.voucher.aggregate({
-        where: {
-          organizationId: context.organization.id,
-          voucherType: "PT"
-        },
-        _sum: { total_debit: true }
-      }),
-      this.prisma.voucher.aggregate({
-        where: {
-          organizationId: context.organization.id,
-          voucherType: "PC"
-        },
-        _sum: { total_debit: true }
-      }),
-      this.prisma.voucher.aggregate({
-        where: {
-          organizationId: context.organization.id,
-          voucherType: "BC"
-        },
-        _sum: { total_debit: true }
-      }),
-      this.prisma.voucher.aggregate({
-        where: {
-          organizationId: context.organization.id,
-          voucherType: "BN"
-        },
-        _sum: { total_debit: true }
       })
     ]);
 
-    const cashBalance = Number(cashIn._sum.total_debit ?? 0) - Number(cashOut._sum.total_debit ?? 0);
-    const bankBalance = Number(bankIn._sum.total_debit ?? 0) - Number(bankOut._sum.total_debit ?? 0);
+    const sumByType = (type: string) =>
+      Number(vouchers.find((item) => item.voucherType === type)?._sum?.total_debit ?? 0);
+    const cashBalance = sumByType("PT") - sumByType("PC");
+    const bankBalance = sumByType("BC") - sumByType("BN");
     const metrics = [
       {
         label: "Số dư quỹ tiền mặt",
@@ -922,6 +904,12 @@ export class WorkitService {
   }
 
   private async ensureDefaultContext(username = "DEMO.TGD") {
+    const now = Date.now();
+    const cached = defaultContextCache.get(username);
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
+
     let organization = await this.prisma.organization.findFirst({
       orderBy: { createdAt: "asc" }
     });
@@ -975,7 +963,9 @@ export class WorkitService {
       }
     }
 
-    return { organization, user };
+    const result = { organization, user };
+    defaultContextCache.set(username, { value: result, expiresAt: now + DEFAULT_CONTEXT_CACHE_TTL_MS });
+    return result;
   }
 
   private async ensureCashBook(tx: Prisma.TransactionClient, organizationId: string, code: string) {
@@ -1167,6 +1157,66 @@ export class WorkitService {
     return created.id;
   }
 
+  private async ensureAccountsBatch(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    codes: string[]
+  ): Promise<Map<string, string>> {
+    const uniqueCodes = Array.from(new Set(codes.filter(Boolean)));
+    const result = new Map<string, string>();
+    if (uniqueCodes.length === 0) return result;
+
+    const existing = await tx.account.findMany({
+      where: {
+        organizationId,
+        code: { in: uniqueCodes }
+      },
+      select: { id: true, code: true }
+    });
+
+    for (const acc of existing) {
+      result.set(acc.code, acc.id);
+    }
+
+    const missingCodes = uniqueCodes.filter((c) => !result.has(c));
+    if (missingCodes.length > 0) {
+      const now = new Date();
+      const toCreate = missingCodes.map((code) => {
+        const id = randomUUID();
+        const accountGroup = this.resolveAccountGroup(code);
+        result.set(code, id);
+        return {
+          id,
+          organizationId,
+          code,
+          name: `TK ${code}`,
+          parentId: null,
+          accountGroup,
+          normalBalance: this.resolveNormalBalance(accountGroup),
+          level: code.length > 3 ? 2 : 1,
+          isPostable: true,
+          isActive: true,
+          allowsCounterparty: true,
+          allowsContract: false,
+          allowsItem: false,
+          allowsWarehouse: false,
+          allowsEmployee: false,
+          effective_from: null,
+          effective_to: null,
+          source_system_id: null,
+          source_record_id: null,
+          source_updated_at: null,
+          source_checksum: null,
+          createdAt: now,
+          updatedAt: now
+        };
+      });
+      await tx.account.createMany({ data: toCreate, skipDuplicates: true });
+    }
+
+    return result;
+  }
+
   private async ensureApprovalInstance(tx: Prisma.TransactionClient, organizationId: string, voucherId: string, voucherType: string) {
     const flowModel = (tx as unknown as { approval_flows: any }).approval_flows;
     let flow = await flowModel.findFirst({
@@ -1226,9 +1276,14 @@ export class WorkitService {
     context: { customerId: string | null; supplierId: string | null; bankAccountId: string | null; }
   ) {
     const rows = [];
+    const accountMap = await this.ensureAccountsBatch(
+      tx,
+      organizationId,
+      lines.flatMap((line) => [line.debitAccount, line.creditAccount])
+    );
     for (const [index, line] of lines.entries()) {
-      const debitAccountId = await this.ensureAccount(tx, organizationId, line.debitAccount);
-      const creditAccountId = await this.ensureAccount(tx, organizationId, line.creditAccount);
+      const debitAccountId = accountMap.get(line.debitAccount)!;
+      const creditAccountId = accountMap.get(line.creditAccount)!;
       const lineNoBase = index * 2;
       rows.push(
         {
@@ -1512,16 +1567,30 @@ export class WorkitService {
     });
 
     const voucherIds = vouchers.map((v) => v.id);
-    const attachmentRows = voucherIds.length > 0
-      ? await this.prisma.attachmentFile.findMany({
-          where: {
-            organization_id: context.organization.id,
-            entity_name: "purchasing_voucher",
-            entity_id: { in: voucherIds }
-          },
-          orderBy: { createdAt: "asc" }
-        })
-      : [];
+    const voucherNos = vouchers.map((v) => v.voucherNo);
+
+    const [attachmentRows, paymentRows] = await Promise.all([
+      voucherIds.length > 0
+        ? this.prisma.attachmentFile.findMany({
+            where: {
+              organization_id: context.organization.id,
+              entity_name: "purchasing_voucher",
+              entity_id: { in: voucherIds }
+            },
+            orderBy: { createdAt: "asc" }
+          })
+        : Promise.resolve([]),
+      voucherNos.length > 0
+        ? this.prisma.voucher.findMany({
+            where: {
+              organizationId: context.organization.id,
+              voucherType: { in: ["PC", "BN"] },
+              reference_invoice_no: { in: voucherNos }
+            },
+            orderBy: { voucherDate: "desc" }
+          })
+        : Promise.resolve([])
+    ]);
 
     const attachmentsByVoucher = new Map<string, any[]>();
     for (const att of attachmentRows) {
@@ -1537,18 +1606,6 @@ export class WorkitService {
       });
       attachmentsByVoucher.set(att.entity_id, arr);
     }
-
-    const voucherNos = vouchers.map((v) => v.voucherNo);
-    const paymentRows = voucherNos.length > 0
-      ? await this.prisma.voucher.findMany({
-          where: {
-            organizationId: context.organization.id,
-            voucherType: { in: ["PC", "BN"] },
-            reference_invoice_no: { in: voucherNos }
-          },
-          orderBy: { voucherDate: "desc" }
-        })
-      : [];
 
     const paymentsByVoucherNo = new Map<string, any[]>();
     for (const p of paymentRows) {
@@ -1766,35 +1823,38 @@ export class WorkitService {
       costCategory: voucher.cost_category || undefined
     });
 
-    const createdItems = [];
-    for (const att of saved.files) {
+    const now = new Date();
+    const attachmentRecords = saved.files.map((att) => {
       const storageKey = att.storageKey || att.fileUrl;
       const fileHash = att.fileHash || createHash("sha256").update(`${id}_${storageKey}_${randomUUID()}`).digest("hex");
-      const rec = await this.prisma.attachmentFile.create({
-        data: {
-          id: randomUUID(),
-          organization_id: context.organization.id,
-          entity_name: "purchasing_voucher",
-          entity_id: id,
-          fileName: att.originalName || att.fileName,
-          mimeType: att.mimeType || "application/octet-stream",
-          file_size: BigInt(att.size || 0),
-          storageKey,
-          file_hash: `${fileHash.slice(0, 100)}_${randomBytes(3).toString("hex")}`,
-          created_by: context.user.id,
-          createdAt: new Date()
-        }
-      });
-      createdItems.push({
-        id: rec.id,
-        fileName: path.basename(rec.storageKey),
-        originalName: rec.fileName,
-        fileUrl: rec.storageKey.startsWith("http") ? rec.storageKey : `http://localhost:4000${rec.storageKey}`,
-        storageKey: rec.storageKey,
-        mimeType: rec.mimeType,
-        size: Number(rec.file_size)
-      });
+      return {
+        id: randomUUID(),
+        organization_id: context.organization.id,
+        entity_name: "purchasing_voucher",
+        entity_id: id,
+        fileName: att.originalName || att.fileName,
+        mimeType: att.mimeType || "application/octet-stream",
+        file_size: BigInt(att.size || 0),
+        storageKey,
+        file_hash: `${fileHash.slice(0, 100)}_${randomBytes(3).toString("hex")}`,
+        created_by: context.user.id,
+        createdAt: now
+      };
+    });
+
+    if (attachmentRecords.length > 0) {
+      await this.prisma.attachmentFile.createMany({ data: attachmentRecords });
     }
+
+    const createdItems = attachmentRecords.map((rec) => ({
+      id: rec.id,
+      fileName: path.basename(rec.storageKey),
+      originalName: rec.fileName,
+      fileUrl: rec.storageKey.startsWith("http") ? rec.storageKey : `http://localhost:4000${rec.storageKey}`,
+      storageKey: rec.storageKey,
+      mimeType: rec.mimeType,
+      size: Number(rec.file_size)
+    }));
 
     return { attachments: createdItems, totalCount: existingCount + createdItems.length };
   }
@@ -2009,8 +2069,13 @@ export class WorkitService {
       if (input.costCategory === "PROCESSING") debitAccountCode = "154";
       else if (input.costCategory === "OVERHEAD") debitAccountCode = "642";
 
-      const debitAccountId = await this.ensureAccount(tx, context.organization.id, debitAccountCode);
-      const creditAccountId = await this.ensureAccount(tx, context.organization.id, "331");
+      const neededAccountCodes = [debitAccountCode, "331"];
+      if (input.vatAmount && input.vatAmount > 0) {
+        neededAccountCodes.push("1331");
+      }
+      const accountMap = await this.ensureAccountsBatch(tx, context.organization.id, neededAccountCodes);
+      const debitAccountId = accountMap.get(debitAccountCode)!;
+      const creditAccountId = accountMap.get("331")!;
 
       const created = await tx.voucher.create({
         data: {
@@ -2048,8 +2113,9 @@ export class WorkitService {
         }
       });
 
-      await tx.voucherLine.create({
-        data: {
+      const lineNow = new Date();
+      const voucherLinesToCreate: Prisma.VoucherLineCreateManyInput[] = [
+        {
           id: randomUUID(),
           voucherId: created.id,
           lineNo: 1,
@@ -2063,64 +2129,60 @@ export class WorkitService {
           cost_category: input.costCategory,
           process_stage: input.processStage || null,
           memo: created.description,
-          created_at: new Date()
+          created_at: lineNow
         }
-      });
+      ];
 
       if (input.vatAmount && input.vatAmount > 0) {
-        const vatAccountId = await this.ensureAccount(tx, context.organization.id, "1331");
-        await tx.voucherLine.create({
-          data: {
-            id: randomUUID(),
-            voucherId: created.id,
-            lineNo: 2,
-            account_id: vatAccountId,
-            supplier_id: supplierId,
-            debit_amount: input.vatAmount,
-            credit_amount: 0,
-            tax_rate: input.vatRate || null,
-            cost_category: input.costCategory,
-            process_stage: input.processStage || null,
-            memo: `Thuế GTGT HĐ ${input.voucherNo}`,
-            created_at: new Date()
-          }
+        voucherLinesToCreate.push({
+          id: randomUUID(),
+          voucherId: created.id,
+          lineNo: 2,
+          account_id: accountMap.get("1331")!,
+          supplier_id: supplierId,
+          debit_amount: input.vatAmount,
+          credit_amount: 0,
+          tax_rate: input.vatRate || null,
+          cost_category: input.costCategory,
+          process_stage: input.processStage || null,
+          memo: `Thuế GTGT HĐ ${input.voucherNo}`,
+          created_at: lineNow
         });
       }
 
-      await tx.voucherLine.create({
-        data: {
-          id: randomUUID(),
-          voucherId: created.id,
-          lineNo: 3,
-          account_id: creditAccountId,
-          supplier_id: supplierId,
-          debit_amount: 0,
-          credit_amount: input.totalAmount,
-          memo: `Công nợ phải trả ${input.supplierName}`,
-          created_at: new Date()
-        }
+      voucherLinesToCreate.push({
+        id: randomUUID(),
+        voucherId: created.id,
+        lineNo: 3,
+        account_id: creditAccountId,
+        supplier_id: supplierId,
+        debit_amount: 0,
+        credit_amount: input.totalAmount,
+        memo: `Công nợ phải trả ${input.supplierName}`,
+        created_at: lineNow
       });
 
+      await tx.voucherLine.createMany({ data: voucherLinesToCreate });
+
       if (input.attachments && input.attachments.length > 0) {
-        for (const att of input.attachments) {
+        const attachmentRows = input.attachments.map((att) => {
           const storageKey = att.storageKey || att.fileUrl;
           const fileHash = att.fileHash || createHash("sha256").update(`${created.id}_${storageKey}_${randomUUID()}`).digest("hex");
-          await tx.attachmentFile.create({
-            data: {
-              id: randomUUID(),
-              organization_id: context.organization.id,
-              entity_name: "purchasing_voucher",
-              entity_id: created.id,
-              fileName: att.originalName || att.fileName,
-              mimeType: att.mimeType || "application/octet-stream",
-              file_size: BigInt(att.size || 0),
-              storageKey,
-              file_hash: `${fileHash.slice(0, 100)}_${randomBytes(3).toString("hex")}`,
-              created_by: context.user.id,
-              createdAt: new Date()
-            }
-          });
-        }
+          return {
+            id: randomUUID(),
+            organization_id: context.organization.id,
+            entity_name: "purchasing_voucher",
+            entity_id: created.id,
+            fileName: att.originalName || att.fileName,
+            mimeType: att.mimeType || "application/octet-stream",
+            file_size: BigInt(att.size || 0),
+            storageKey,
+            file_hash: `${fileHash.slice(0, 100)}_${randomBytes(3).toString("hex")}`,
+            created_by: context.user.id,
+            createdAt: lineNow
+          };
+        });
+        await tx.attachmentFile.createMany({ data: attachmentRows });
       }
 
       await this.createAuditEvent(tx, {
@@ -2194,34 +2256,36 @@ export class WorkitService {
         }
       });
 
-      const debitAccountId = await this.ensureAccount(tx, context.organization.id, "331");
-      const creditAccountId = await this.ensureAccount(tx, context.organization.id, input.paymentChannel === "cash" ? "1111" : "1121");
+      const creditCode = input.paymentChannel === "cash" ? "1111" : "1121";
+      const accountMap = await this.ensureAccountsBatch(tx, context.organization.id, ["331", creditCode]);
+      const debitAccountId = accountMap.get("331")!;
+      const creditAccountId = accountMap.get(creditCode)!;
+      const lineNow = new Date();
 
-      await tx.voucherLine.create({
-        data: {
-          id: randomUUID(),
-          voucherId: paymentVoucher.id,
-          lineNo: 1,
-          account_id: debitAccountId,
-          debit_amount: amount,
-          credit_amount: 0,
-          memo: `Thanh toán công nợ ${invoice.supplier_name || "NCC"}`,
-          created_at: new Date()
-        }
-      });
-
-      await tx.voucherLine.create({
-        data: {
-          id: randomUUID(),
-          voucherId: paymentVoucher.id,
-          lineNo: 2,
-          account_id: creditAccountId,
-          bank_account_id: bankAccountId,
-          debit_amount: 0,
-          credit_amount: amount,
-          memo: paymentVoucher.description,
-          created_at: new Date()
-        }
+      await tx.voucherLine.createMany({
+        data: [
+          {
+            id: randomUUID(),
+            voucherId: paymentVoucher.id,
+            lineNo: 1,
+            account_id: debitAccountId,
+            debit_amount: amount,
+            credit_amount: 0,
+            memo: `Thanh toán công nợ ${invoice.supplier_name || "NCC"}`,
+            created_at: lineNow
+          },
+          {
+            id: randomUUID(),
+            voucherId: paymentVoucher.id,
+            lineNo: 2,
+            account_id: creditAccountId,
+            bank_account_id: bankAccountId,
+            debit_amount: 0,
+            credit_amount: amount,
+            memo: paymentVoucher.description,
+            created_at: lineNow
+          }
+        ]
       });
 
       await tx.voucher.update({
@@ -2463,25 +2527,26 @@ export class WorkitService {
   async getCostAccountingSummary() {
     const context = await this.ensureDefaultContext();
 
-    const batches = await this.prisma.productionBatch.findMany({
-      where: { organizationId: context.organization.id },
-      orderBy: { batchDate: "desc" }
-    });
+    const [batches, costVouchers] = await Promise.all([
+      this.prisma.productionBatch.findMany({
+        where: { organizationId: context.organization.id },
+        orderBy: { batchDate: "desc" }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: { in: ["PNK", "HDM"] }
+        },
+        include: {
+          lines: true
+        }
+      })
+    ]);
 
     const totalRawKgProcessed = batches.reduce((sum, b) => sum + Number(b.rawMaterialKg), 0);
     const totalCrudeOilKgProduced = batches.reduce((sum, b) => sum + Number(b.crudeOilKg), 0);
     const totalCrudeOilLitersProduced = batches.reduce((sum, b) => sum + Number(b.crudeOilLiters), 0);
     const totalByproductKgProduced = batches.reduce((sum, b) => sum + Number(b.byproductKg), 0);
-
-    const costVouchers = await this.prisma.voucher.findMany({
-      where: {
-        organizationId: context.organization.id,
-        voucherType: { in: ["PNK", "HDM"] }
-      },
-      include: {
-        lines: true
-      }
-    });
 
     let rawMaterialCost = 0;
     let rawMaterialKgPurchased = 0;
@@ -2847,8 +2912,13 @@ export class WorkitService {
         input.customerCode
       );
 
-      const arAccountId = await this.ensureAccount(tx, context.organization.id, "131");
-      const revenueAccountId = await this.ensureAccount(tx, context.organization.id, "511");
+      const neededSalesAccounts = ["131", "511"];
+      if (input.vatAmount && input.vatAmount > 0) {
+        neededSalesAccounts.push("3331");
+      }
+      const salesAccountMap = await this.ensureAccountsBatch(tx, context.organization.id, neededSalesAccounts);
+      const arAccountId = salesAccountMap.get("131")!;
+      const revenueAccountId = salesAccountMap.get("511")!;
 
       const productLabel = getSalesProductName(input.productType);
       const desc = input.description || `Xuất bán ${productLabel} cho khách ${input.customerName} (${input.quantity} ${input.unit || "kg"})`;
@@ -2889,8 +2959,9 @@ export class WorkitService {
         }
       });
 
-      await tx.voucherLine.create({
-        data: {
+      const lineNow = new Date();
+      const salesLines: Prisma.VoucherLineCreateManyInput[] = [
+        {
           id: randomUUID(),
           voucherId: created.id,
           lineNo: 1,
@@ -2903,12 +2974,9 @@ export class WorkitService {
           tax_rate: input.vatRate || null,
           cost_category: input.productType,
           memo: desc,
-          created_at: new Date()
-        }
-      });
-
-      await tx.voucherLine.create({
-        data: {
+          created_at: lineNow
+        },
+        {
           id: randomUUID(),
           voucherId: created.id,
           lineNo: 2,
@@ -2921,28 +2989,27 @@ export class WorkitService {
           tax_rate: input.vatRate || null,
           cost_category: input.productType,
           memo: `Doanh thu xuất bán ${productLabel}`,
-          created_at: new Date()
+          created_at: lineNow
         }
-      });
+      ];
 
       if (input.vatAmount && input.vatAmount > 0) {
-        const vatAccountId = await this.ensureAccount(tx, context.organization.id, "3331");
-        await tx.voucherLine.create({
-          data: {
-            id: randomUUID(),
-            voucherId: created.id,
-            lineNo: 3,
-            account_id: vatAccountId,
-            customer_id: customerId,
-            debit_amount: 0,
-            credit_amount: input.vatAmount,
-            tax_rate: input.vatRate || null,
-            cost_category: input.productType,
-            memo: `Thuế GTGT đầu ra HĐ ${input.voucherNo}`,
-            created_at: new Date()
-          }
+        salesLines.push({
+          id: randomUUID(),
+          voucherId: created.id,
+          lineNo: 3,
+          account_id: salesAccountMap.get("3331")!,
+          customer_id: customerId,
+          debit_amount: 0,
+          credit_amount: input.vatAmount,
+          tax_rate: input.vatRate || null,
+          cost_category: input.productType,
+          memo: `Thuế GTGT đầu ra HĐ ${input.voucherNo}`,
+          created_at: lineNow
         });
       }
+
+      await tx.voucherLine.createMany({ data: salesLines });
 
       await this.createAuditEvent(tx, {
         organizationId: context.organization.id,
@@ -3017,14 +3084,10 @@ export class WorkitService {
       });
       const voucherNo = `${receiptVoucherType}-${String(existingReceipts + 1).padStart(4, "0")}`;
 
-      const arAccountId = await this.ensureAccount(tx, context.organization.id, "131");
-      let assetAccountId: string;
-
-      if (input.paymentChannel === "cash") {
-        assetAccountId = await this.ensureAccount(tx, context.organization.id, "1111");
-      } else {
-        assetAccountId = await this.ensureAccount(tx, context.organization.id, "1121");
-      }
+      const assetAccountCode = input.paymentChannel === "cash" ? "1111" : "1121";
+      const receiptAccountMap = await this.ensureAccountsBatch(tx, context.organization.id, ["131", assetAccountCode]);
+      const arAccountId = receiptAccountMap.get("131")!;
+      const assetAccountId = receiptAccountMap.get(assetAccountCode)!;
 
       const payDate = input.paymentDate ? new Date(input.paymentDate) : new Date();
       const isFull = paymentAmount >= remaining;
@@ -3060,30 +3123,30 @@ export class WorkitService {
         }
       });
 
-      await tx.voucherLine.create({
-        data: {
-          id: randomUUID(),
-          voucherId: paymentVoucher.id,
-          lineNo: 1,
-          account_id: assetAccountId,
-          debit_amount: paymentAmount,
-          credit_amount: 0,
-          memo: desc,
-          created_at: new Date()
-        }
-      });
-
-      await tx.voucherLine.create({
-        data: {
-          id: randomUUID(),
-          voucherId: paymentVoucher.id,
-          lineNo: 2,
-          account_id: arAccountId,
-          debit_amount: 0,
-          credit_amount: paymentAmount,
-          memo: `Cấn trừ công nợ phải thu HĐ ${invoice.voucherNo} (Đợt ${paymentSeq})`,
-          created_at: new Date()
-        }
+      const lineNow = new Date();
+      await tx.voucherLine.createMany({
+        data: [
+          {
+            id: randomUUID(),
+            voucherId: paymentVoucher.id,
+            lineNo: 1,
+            account_id: assetAccountId,
+            debit_amount: paymentAmount,
+            credit_amount: 0,
+            memo: desc,
+            created_at: lineNow
+          },
+          {
+            id: randomUUID(),
+            voucherId: paymentVoucher.id,
+            lineNo: 2,
+            account_id: arAccountId,
+            debit_amount: 0,
+            credit_amount: paymentAmount,
+            memo: `Cấn trừ công nợ phải thu HĐ ${invoice.voucherNo} (Đợt ${paymentSeq})`,
+            created_at: lineNow
+          }
+        ]
       });
 
       await this.createAuditEvent(tx, {
@@ -3108,56 +3171,38 @@ export class WorkitService {
   // CAPITAL INVESTMENT, CAPEX & FEASIBILITY
   // ==========================================
 
-  async getCapitalFeasibilitySummary() {
-    const context = await this.ensureDefaultContext();
+  private mapFixedAssetItem(a: any) {
+    const origCost = Number(a.original_cost || 0);
+    const resVal = Number(a.residual_value || 0);
+    const usefulMonths = a.useful_life_months || 60;
+    const monthlyDeprec = usefulMonths > 0 ? (origCost - resVal) / usefulMonths : 0;
 
-    // 1. Lấy danh sách tài sản cố định máy móc
-    const rawAssets = await this.prisma.fixed_assets.findMany({
-      where: { organization_id: context.organization.id },
-      orderBy: { acquisition_date: "asc" }
-    });
+    const acqDate = new Date(a.acquisition_date);
+    const now = new Date();
+    const monthsElapsed = Math.max(0, (now.getFullYear() - acqDate.getFullYear()) * 12 + (now.getMonth() - acqDate.getMonth()) + 1);
+    const accumDeprec = Math.min(origCost - resVal, Math.round(monthlyDeprec * monthsElapsed));
+    const bookVal = Math.max(resVal, origCost - accumDeprec);
 
-    const assets = rawAssets.map((a) => {
-      const origCost = Number(a.original_cost || 0);
-      const resVal = Number(a.residual_value || 0);
-      const usefulMonths = a.useful_life_months || 60;
-      const monthlyDeprec = usefulMonths > 0 ? (origCost - resVal) / usefulMonths : 0;
+    return {
+      id: a.id,
+      assetCode: a.asset_code,
+      assetName: a.asset_name,
+      category: a.asset_category as any,
+      acquisitionDate: a.acquisition_date.toISOString().slice(0, 10),
+      originalCost: origCost,
+      residualValue: resVal,
+      usefulLifeMonths: usefulMonths,
+      monthlyDepreciation: Math.round(monthlyDeprec),
+      accumulatedDepreciation: accumDeprec,
+      currentBookValue: bookVal,
+      supplierOrBrand: a.source_record_id || "Bến Tre Cơ Khí",
+      status: (a.status as any) || "ACTIVE",
+      notes: a.depreciation_method || ""
+    };
+  }
 
-      // Tính số tháng đã khấu hao từ acquisition_date đến hiện tại
-      const acqDate = new Date(a.acquisition_date);
-      const now = new Date();
-      const monthsElapsed = Math.max(0, (now.getFullYear() - acqDate.getFullYear()) * 12 + (now.getMonth() - acqDate.getMonth()) + 1);
-      const accumDeprec = Math.min(origCost - resVal, Math.round(monthlyDeprec * monthsElapsed));
-      const bookVal = Math.max(resVal, origCost - accumDeprec);
-
-      return {
-        id: a.id,
-        assetCode: a.asset_code,
-        assetName: a.asset_name,
-        category: a.asset_category as any,
-        acquisitionDate: a.acquisition_date.toISOString().slice(0, 10),
-        originalCost: origCost,
-        residualValue: resVal,
-        usefulLifeMonths: usefulMonths,
-        monthlyDepreciation: Math.round(monthlyDeprec),
-        accumulatedDepreciation: accumDeprec,
-        currentBookValue: bookVal,
-        supplierOrBrand: a.source_record_id || "Bến Tre Cơ Khí",
-        status: (a.status as any) || "ACTIVE",
-        notes: a.depreciation_method || ""
-      };
-    });
-
-    // 2. Lấy danh sách Cổ đông & các khoản rót vốn từ bảng voucher (VoucherType = 'GOP_VON' hoặc 'BC_VON')
-    const contributionVouchers = await this.prisma.voucher.findMany({
-      where: {
-        organizationId: context.organization.id,
-        voucherType: { in: ["GOP_VON", "BC_VON"] }
-      },
-      orderBy: { voucherDate: "asc" }
-    });
-
-    const contributions = contributionVouchers.map((v) => ({
+  private mapCapitalContributionItem(v: any) {
+    return {
       id: v.id,
       contributionNo: v.voucherNo,
       contributionDate: v.voucherDate.toISOString().slice(0, 10),
@@ -3170,7 +3215,31 @@ export class WorkitService {
       purpose: v.description || "Góp vốn thành lập xưởng ép dầu",
       verifiedBy: "Kế toán trưởng",
       status: "COMPLETED" as const
-    }));
+    };
+  }
+
+  async getCapitalFeasibilitySummary() {
+    const context = await this.ensureDefaultContext();
+
+    // Chạy song song 4 nhánh độc lập thay vì tuần tự
+    const [rawAssets, contributionVouchers, costSummary, salesInvoices] = await Promise.all([
+      this.prisma.fixed_assets.findMany({
+        where: { organization_id: context.organization.id },
+        orderBy: { acquisition_date: "asc" }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: { in: ["GOP_VON", "BC_VON"] }
+        },
+        orderBy: { voucherDate: "asc" }
+      }),
+      this.getCostAccountingSummary(),
+      this.listSalesInvoices()
+    ]);
+
+    const assets = rawAssets.map((a) => this.mapFixedAssetItem(a));
+    const contributions = contributionVouchers.map((v) => this.mapCapitalContributionItem(v));
 
     // 3. Danh sách cổ đông tổng hợp
     const shareholderMap = new Map<string, {
@@ -3227,9 +3296,7 @@ export class WorkitService {
       notes: "Cổ đông tham gia từ giai đoạn chuẩn bị mặt bằng & dây chuyền ép dầu"
     }));
 
-    // 4. Lấy dữ liệu hoạt động thực tế (Doanh thu & Chi phí)
-    const costSummary = await this.getCostAccountingSummary();
-    const salesInvoices = await this.listSalesInvoices();
+    // 4. Tính toán tổng hợp từ dữ liệu hoạt động thực tế đã tải song song ở trên
 
     const totalCapexInvested = assets.reduce((sum, a) => sum + a.originalCost, 0);
     const totalWorkingCapitalInjected = contributions
@@ -3314,9 +3381,15 @@ export class WorkitService {
   }
 
   async listCapitalAssets(category?: string) {
-    const summary = await this.getCapitalFeasibilitySummary();
-    if (!category || category === "ALL") return summary.assets;
-    return summary.assets.filter(a => a.category === category);
+    const context = await this.ensureDefaultContext();
+    const rawAssets = await this.prisma.fixed_assets.findMany({
+      where: {
+        organization_id: context.organization.id,
+        ...(category && category !== "ALL" ? { asset_category: category } : {})
+      },
+      orderBy: { acquisition_date: "asc" }
+    });
+    return rawAssets.map((a) => this.mapFixedAssetItem(a));
   }
 
   async createCapitalAsset(input: CreateCapitalAssetInput) {
@@ -3419,8 +3492,15 @@ export class WorkitService {
   }
 
   async listCapitalContributions() {
-    const summary = await this.getCapitalFeasibilitySummary();
-    return summary.contributions;
+    const context = await this.ensureDefaultContext();
+    const contributionVouchers = await this.prisma.voucher.findMany({
+      where: {
+        organizationId: context.organization.id,
+        voucherType: { in: ["GOP_VON", "BC_VON"] }
+      },
+      orderBy: { voucherDate: "asc" }
+    });
+    return contributionVouchers.map((v) => this.mapCapitalContributionItem(v));
   }
 
   async createCapitalContribution(input: CreateCapitalContributionInput) {

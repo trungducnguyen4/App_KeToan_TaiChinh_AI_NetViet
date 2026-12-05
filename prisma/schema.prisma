@@ -555,6 +555,7 @@ model AttachmentFile {
 
   @@unique([organization_id, file_hash, storageKey], map: "uq_attachment_files_hash_key")
   @@index([created_by], map: "idx_fk_attachment_files_created_by")
+  @@index([organization_id, entity_name, entity_id], map: "idx_attachment_files_org_entity")
   @@map("attachment_files")
 }
 
@@ -636,6 +637,7 @@ model AuditEvent {
   @@index([actorUserId], map: "idx_fk_audit_events_actor_user")
   @@index([organizationId, action, createdAt], map: "idx_audit_events_action_created")
   @@index([organizationId, entityName, entityId], map: "idx_audit_events_entity")
+  @@index([organizationId, createdAt(sort: Desc)], map: "idx_audit_events_org_created_desc")
   @@map("audit_events")
 }
 
