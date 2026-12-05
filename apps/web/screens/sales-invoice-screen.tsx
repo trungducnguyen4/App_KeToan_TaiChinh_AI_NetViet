@@ -79,8 +79,8 @@ export default function SalesInvoiceScreen() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // Form State
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  // Form State (inline on screen by default)
+  const [showCreateModal, setShowCreateModal] = useState(true);
   const [docType, setDocType] = useState<"VAT_INVOICE" | "SALES_RECEIPT">("VAT_INVOICE");
   const [voucherNo, setVoucherNo] = useState("");
   const [voucherDate, setVoucherDate] = useState(new Date().toISOString().slice(0, 10));
@@ -220,10 +220,11 @@ export default function SalesInvoiceScreen() {
       });
 
       alert("Đã xuất hóa đơn bán hàng thành công!");
-      setShowCreateModal(false);
-      // Reset form
+      // Reset form for next entry while keeping inline form open
       setCustomerName("");
       setTaxCode("");
+      setTaxLookupSuccess(null);
+      setTaxLookupError(null);
       setDescription("");
       await loadInvoices();
     } catch (err: any) {
@@ -371,99 +372,394 @@ export default function SalesInvoiceScreen() {
           />
         </div>
 
-        {/* 3 Box ngang hàng (33.33% mỗi box): Box Tài chính Doanh thu & Công nợ gộp + 2 Box Biểu đồ tròn Dầu Dừa & Cám Dừa */}
-        <div className="kpi-row-compact" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, marginBottom: 10 }}>
-          {/* Box 1 (33.33%): Gộp Tổng doanh thu xuất bán & Công nợ chưa thu */}
-          <div
-            className="kpi-card-compact"
-            style={{
-              borderLeft: "3px solid #15936b",
-              padding: "6px 12px",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              minHeight: "62px"
-            }}
-          >
-            {/* 2 Cột chỉ số chính: Doanh thu (Trái) & Công nợ (Phải) */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, alignItems: "baseline" }}>
-              <div>
-                <span className="kpi-label" style={{ fontSize: "10.5px" }}>Tổng doanh thu</span>
-                <div style={{ fontSize: "15px", fontWeight: 800, color: "#15936b", marginTop: 1, fontVariantNumeric: "tabular-nums" }}>
-                  {(totalRevenue / 1000000).toFixed(1)} Tr
-                </div>
-              </div>
-              <div style={{ textAlign: "right" }}>
-                <span className="kpi-label" style={{ fontSize: "10.5px", color: overdueInvoices.length > 0 ? "#be123c" : "var(--muted)" }}>
-                  Công nợ chưa thu
-                </span>
-                <div style={{ fontSize: "15px", fontWeight: 800, color: overdueInvoices.length > 0 ? "#be123c" : unpaidTotal > 0 ? "#d94b35" : "#15936b", marginTop: 1, fontVariantNumeric: "tabular-nums" }}>
-                  {unpaidTotal > 0 ? `${(unpaidTotal / 1000000).toFixed(1)} Tr` : "0 đ"}
-                </div>
-              </div>
+        {/* Thanh KPI Thu gọn 1 dòng (Ultra-compact Strip) */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+            background: "#f8fafc",
+            border: "1px solid #e2e8f0",
+            borderRadius: 8,
+            marginBottom: 10,
+            overflow: "hidden",
+            fontVariantNumeric: "tabular-nums"
+          }}
+        >
+          {/* Cell 1: Tổng doanh thu & thực thu */}
+          <div style={{ padding: "7px 12px", borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", justifyContent: "center", gap: 2 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Tổng doanh thu</span>
+              <span style={{ fontSize: 14, fontWeight: 800, color: "#0f172a" }}>{(totalRevenue / 1000000).toFixed(1)} Tr</span>
             </div>
-
-            {/* Progress bar: Tỷ lệ thực thu & Nợ quá hạn */}
-            <div style={{ marginTop: 4, marginBottom: 2 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", color: "var(--muted)", marginBottom: 2 }}>
-                <span>Đã thu {collectionRate}% ({(totalCollected / 1000000).toFixed(1)} Tr)</span>
-                {overdueInvoices.length > 0 ? (
-                  <span style={{ color: "#be123c", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 3 }}><AppIcon name="AlertTriangle" size={10} /> Quá hạn: {(overdueTotal / 1000000).toFixed(1)} Tr</span>
-                ) : (
-                  <span style={{ color: "#15936b", fontWeight: 600 }}>Trong hạn</span>
-                )}
-              </div>
-              <div style={{ width: "100%", height: 4, background: "#e2e8f0", borderRadius: 3, overflow: "hidden", display: "flex" }}>
-                <div style={{ width: `${Math.min(100, Number(collectionRate))}%`, height: "100%", background: "#15936b", transition: "width 0.3s ease" }} />
-                {unpaidTotal > 0 && (
-                  <div style={{ width: `${Math.min(100 - Number(collectionRate), ((unpaidTotal / (totalRevenue || 1)) * 100))}%`, height: "100%", background: overdueInvoices.length > 0 ? "#f43f5e" : "#fbbf24" }} />
-                )}
-              </div>
-            </div>
-
-            {/* Subtext footer */}
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10.5px", color: "var(--muted)" }}>
+            <div style={{ fontSize: 11, color: "#475569", display: "flex", justifyContent: "space-between" }}>
+              <span>Đã thu {collectionRate}% ({(totalCollected / 1000000).toFixed(1)} Tr)</span>
               <span>{totalInvoicesCount} HĐ ({paidInvoicesCount} tất toán)</span>
-              <span style={{ color: overdueInvoices.length > 0 ? "#be123c" : "var(--muted)", fontWeight: overdueInvoices.length > 0 ? 600 : 400 }}>
-                {unpaidCount > 0 ? `${unpaidCount} HĐ còn nợ` : "Thu đủ 100%"}
+            </div>
+          </div>
+
+          {/* Cell 2: Công nợ & Quá hạn */}
+          <div style={{ padding: "7px 12px", borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", justifyContent: "center", gap: 2 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 700, color: overdueInvoices.length > 0 ? "#be123c" : "#64748b", textTransform: "uppercase" }}>
+                Công nợ chưa thu
+              </span>
+              <span style={{ fontSize: 14, fontWeight: 800, color: overdueInvoices.length > 0 ? "#be123c" : "#0f172a" }}>
+                {unpaidTotal > 0 ? `${(unpaidTotal / 1000000).toFixed(1)} Tr` : "0 đ"}
+              </span>
+            </div>
+            <div style={{ fontSize: 11, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              {overdueInvoices.length > 0 ? (
+                <span
+                  onClick={() => { setFilterDueStatus("OVERDUE"); setCurrentPage(1); }}
+                  style={{ color: "#be123c", fontWeight: 700, cursor: "pointer" }}
+                  title="Bấm để lọc hóa đơn quá hạn"
+                >
+                  Quá hạn: {(overdueTotal / 1000000).toFixed(1)} Tr
+                </span>
+              ) : (
+                <span style={{ color: "#059669", fontWeight: 600 }}>Trong hạn</span>
+              )}
+              <span style={{ color: "#64748b" }}>{unpaidCount > 0 ? `${unpaidCount} HĐ nợ` : "Thu đủ"}</span>
+            </div>
+          </div>
+
+          {/* Cell 3: Doanh thu Dầu Dừa */}
+          <div style={{ padding: "7px 12px", borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", justifyContent: "center", gap: 2 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Dầu Dừa ({oilQuantity.toLocaleString("vi-VN")} kg)</span>
+              <span style={{ fontSize: 14, fontWeight: 800, color: "#0f172a" }}>{(oilRevenue / 1000000).toFixed(1)} Tr</span>
+            </div>
+            <div style={{ fontSize: 11, color: "#475569", display: "flex", gap: 8 }}>
+              <span
+                onClick={() => { setFilterProduct("CRUDE_OIL"); setCurrentPage(1); }}
+                style={{ cursor: "pointer" }}
+                title="Lọc Dầu thô"
+              >
+                • Thô: <strong>{(crudeOilAmount / 1000000).toFixed(0)}Tr</strong>
+              </span>
+              <span
+                onClick={() => { setFilterProduct("FILTERED_OIL"); setCurrentPage(1); }}
+                style={{ cursor: "pointer" }}
+                title="Lọc Dầu lọc"
+              >
+                • Lọc: <strong>{(filteredOilAmount / 1000000).toFixed(0)}Tr</strong>
               </span>
             </div>
           </div>
 
-          {/* Box 2 (33.33%): Biểu đồ tròn Dầu Dừa */}
-          <CompactDonutCard
-            title="Doanh thu Dầu Dừa"
-            totalAmount={oilRevenue}
-            totalQuantity={oilQuantity}
-            unit="kg"
-            themeColor="#d97706"
-            slices={[
-              { name: "Dầu thô", amount: crudeOilAmount, quantity: crudeOilQty, unit: "kg", color: "#d97706", filterValue: "CRUDE_OIL" },
-              { name: "Dầu lọc", amount: filteredOilAmount, quantity: filteredOilQty, unit: "kg", color: "#059669", filterValue: "FILTERED_OIL" }
-            ]}
-            onFilterProduct={(val) => {
-              setFilterProduct(val);
-              setCurrentPage(1);
-            }}
-          />
+          {/* Cell 4: Doanh thu Cám Dừa */}
+          <div style={{ padding: "7px 12px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 2 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Cám Dừa ({mealQuantity.toLocaleString("vi-VN")} kg)</span>
+              <span style={{ fontSize: 14, fontWeight: 800, color: "#0f172a" }}>{(mealRevenue / 1000000).toFixed(1)} Tr</span>
+            </div>
+            <div style={{ fontSize: 11, color: "#475569", display: "flex", gap: 6, flexWrap: "nowrap", overflow: "hidden" }}>
+              <span onClick={() => { setFilterProduct("MEAL_BROWN"); setCurrentPage(1); }} style={{ cursor: "pointer" }}>Nâu {(mealBrownAmount / 1000000).toFixed(0)}Tr</span>
+              <span>·</span>
+              <span onClick={() => { setFilterProduct("MEAL_WHITE"); setCurrentPage(1); }} style={{ cursor: "pointer" }}>Trắng {(mealWhiteAmount / 1000000).toFixed(0)}Tr</span>
+              <span>·</span>
+              <span onClick={() => { setFilterProduct("MEAL_WHOLE"); setCurrentPage(1); }} style={{ cursor: "pointer" }}>Nguyên {(mealWholeAmount / 1000000).toFixed(0)}Tr</span>
+            </div>
+          </div>
+        </div>
 
-          {/* Box 3 (33.33%): Biểu đồ tròn Cám Dừa */}
-          <CompactDonutCard
-            title="Doanh thu Cám Dừa"
-            totalAmount={mealRevenue}
-            totalQuantity={mealQuantity}
-            unit="kg"
-            themeColor="#854d0e"
-            slices={[
-              { name: "Cám nâu", amount: mealBrownAmount, quantity: mealBrownQty, unit: "kg", color: "#854d0e", filterValue: "MEAL_BROWN" },
-              { name: "Cám trắng", amount: mealWhiteAmount, quantity: mealWhiteQty, unit: "kg", color: "#0ea5e9", filterValue: "MEAL_WHITE" },
-              { name: "Cám nguyên", amount: mealWholeAmount, quantity: mealWholeQty, unit: "kg", color: "#f59e0b", filterValue: "MEAL_WHOLE" }
-            ]}
-            onFilterProduct={(val) => {
-              setFilterProduct(val);
-              setCurrentPage(1);
+        {/* Form Lập Hóa Đơn Xuất Bán Hàng Trực Tiếp Trên Màn Hình (Inline ERP Form) */}
+        <div
+          style={{
+            background: "#ffffff",
+            border: "1px solid #cbd5e1",
+            borderRadius: 10,
+            marginBottom: 12,
+            boxShadow: "0 2px 10px rgba(15, 23, 42, 0.04)",
+            overflow: "hidden"
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              padding: "9px 14px",
+              background: "#f8fafc",
+              borderBottom: showCreateModal ? "1px solid #e2e8f0" : "none"
             }}
-          />
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: 14, fontWeight: 700, color: "#0f172a", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <AppIcon name="TrendingUp" size={16} style={{ color: "#059669" }} />
+                Lập Hóa Đơn Xuất Bán Hàng Xưởng Dầu Dừa
+              </span>
+              <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 700, color: "#059669", background: "#ecfdf5", border: "1px solid #a7f3d0", padding: "1px 8px", borderRadius: 12 }}>
+                Tổng TT: {totalAmount.toLocaleString("vi-VN")} đ
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(!showCreateModal)}
+              style={{
+                padding: "4px 10px",
+                fontSize: 12,
+                fontWeight: 600,
+                background: "#ffffff",
+                color: "#334155",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5
+              }}
+            >
+              <AppIcon name={showCreateModal ? "ChevronUp" : "ChevronDown"} size={13} />
+              {showCreateModal ? "Thu gọn form" : "Mở form lập hóa đơn"}
+            </button>
+          </div>
+
+          {showCreateModal && (
+            <form onSubmit={handleCreateSubmit} style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+              {/* Hàng 1: Chứng từ & Hạn thanh toán (6 cột gọn trên 1 hàng) */}
+              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.95fr 0.95fr 0.75fr 1.35fr 0.95fr", gap: 10 }}>
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>Loại chứng từ</label>
+                  <select value={docType} onChange={(e) => setDocType(e.target.value as any)} style={{ padding: "6px 8px", fontSize: 12.5 }}>
+                    <option value="VAT_INVOICE">Hóa đơn GTGT Điện tử</option>
+                    <option value="SALES_RECEIPT">Phiếu xuất bán lẻ / Phụ phẩm</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>Số hóa đơn / Phiếu *</label>
+                  <input type="text" required value={voucherNo} onChange={(e) => setVoucherNo(e.target.value)} style={{ padding: "6px 8px", fontSize: 12.5, fontWeight: 600 }} />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>Ngày lập</label>
+                  <input
+                    type="date"
+                    required
+                    value={voucherDate}
+                    onChange={(e) => {
+                      setVoucherDate(e.target.value);
+                      const vDate = new Date(e.target.value || Date.now());
+                      const newDue = new Date(vDate.getTime() + creditDays * 86400000);
+                      setDueDate(newDue.toISOString().slice(0, 10));
+                    }}
+                    style={{ padding: "6px 8px", fontSize: 12.5 }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>Ký hiệu HĐ</label>
+                  <input type="text" value={invoiceSeries} onChange={(e) => setInvoiceSeries(e.target.value)} style={{ padding: "6px 8px", fontSize: 12.5 }} />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#0369a1", display: "block", marginBottom: 3 }}>Thời hạn công nợ *</label>
+                  <select
+                    value={creditDays}
+                    onChange={(e) => {
+                      const days = Number(e.target.value);
+                      setCreditDays(days);
+                      const vDate = new Date(voucherDate || Date.now());
+                      const newDue = new Date(vDate.getTime() + days * 86400000);
+                      setDueDate(newDue.toISOString().slice(0, 10));
+                    }}
+                    style={{ padding: "6px 8px", fontSize: 12.5, fontWeight: 600 }}
+                  >
+                    <option value={0}>Thanh toán ngay (0 ngày)</option>
+                    <option value={7}>Công nợ 7 ngày (1 tuần)</option>
+                    <option value={15}>Công nợ 15 ngày (Nửa tháng)</option>
+                    <option value={30}>Công nợ 30 ngày (1 tháng)</option>
+                    <option value={45}>Công nợ 45 ngày</option>
+                    <option value={60}>Công nợ 60 ngày</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#0369a1", display: "block", marginBottom: 3 }}>Hạn thanh toán *</label>
+                  <input
+                    type="date"
+                    required
+                    value={dueDate}
+                    onChange={(e) => {
+                      setDueDate(e.target.value);
+                      const vDate = new Date(voucherDate).getTime();
+                      const dDate = new Date(e.target.value).getTime();
+                      const diff = Math.round((dDate - vDate) / 86400000);
+                      setCreditDays(Math.max(0, diff));
+                    }}
+                    style={{ padding: "6px 8px", fontSize: 12.5 }}
+                  />
+                </div>
+              </div>
+
+              {/* Hàng 2: Khách hàng / MST + Sản phẩm & Định lượng */}
+              <div style={{ display: "grid", gridTemplateColumns: "1.35fr 1.65fr 1.25fr 0.45fr 0.75fr 0.85fr 0.75fr", gap: 10, alignItems: "start" }}>
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
+                    <span>Mã số thuế</span>
+                    <span style={{ fontSize: 10.5, color: "#059669" }}>Auto-fill DN</span>
+                  </label>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <input
+                      type="text"
+                      placeholder="Nhập MST..."
+                      value={taxCode}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setTaxCode(val);
+                        setTaxLookupError(null);
+                        setTaxLookupSuccess(null);
+                        const clean = val.trim().replace(/[^0-9-]/g, "");
+                        if (clean.length === 10 || clean.length === 13 || clean.length === 14) {
+                          handleLookupTaxCode(clean);
+                        }
+                      }}
+                      onBlur={() => {
+                        const clean = taxCode.trim().replace(/[^0-9-]/g, "");
+                        if (clean.length >= 8 && !taxLookupSuccess && !customerName) {
+                          handleLookupTaxCode(clean);
+                        }
+                      }}
+                      style={{ padding: "6px 8px", fontSize: 12.5, flex: 1, minWidth: 0 }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleLookupTaxCode()}
+                      disabled={taxLookupLoading || !taxCode.trim()}
+                      style={{
+                        padding: "0 9px",
+                        background: taxLookupLoading ? "#94a3b8" : "#059669",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: 6,
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        cursor: taxLookupLoading ? "not-allowed" : "pointer",
+                        whiteSpace: "nowrap"
+                      }}
+                    >
+                      {taxLookupLoading ? "..." : "Tra MST"}
+                    </button>
+                  </div>
+                  {taxLookupError && <div style={{ fontSize: 10.5, color: "#dc2626", marginTop: 2 }}>{taxLookupError}</div>}
+                  {taxLookupSuccess && <div style={{ fontSize: 10.5, color: "#059669", marginTop: 2 }}>{taxLookupSuccess}</div>}
+                </div>
+
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>Tên Khách hàng / Doanh nghiệp thu mua *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="VD: Công ty Cổ phần Sữa Việt Nam..."
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    style={{ padding: "6px 8px", fontSize: 12.5 }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>Sản phẩm xuất bán</label>
+                  <select value={productType} onChange={(e) => handleProductChange(e.target.value as any)} style={{ padding: "6px 8px", fontSize: 12.5, fontWeight: 700 }}>
+                    <optgroup label="Nhóm Dầu Dừa">
+                      <option value="CRUDE_OIL">Dầu thô xuất xưởng</option>
+                      <option value="FILTERED_OIL">Dầu lọc sạch</option>
+                    </optgroup>
+                    <optgroup label="Nhóm Cám Dừa">
+                      <option value="MEAL_BROWN">Cám nâu</option>
+                      <option value="MEAL_WHITE">Cám trắng</option>
+                      <option value="MEAL_WHOLE">Cám nguyên</option>
+                    </optgroup>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>ĐVT</label>
+                  <input type="text" value={unit} onChange={(e) => setUnit(e.target.value)} style={{ padding: "6px 6px", fontSize: 12.5, textAlign: "center" }} />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>Số lượng ({unit})</label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    value={quantity}
+                    onChange={(e) => setQuantity(Number(e.target.value))}
+                    className="tabular-nums"
+                    style={{ padding: "6px 8px", fontSize: 12.5, textAlign: "right", fontWeight: 700 }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>Đơn giá (đ/{unit}) *</label>
+                  <input
+                    type="number"
+                    required
+                    min="100"
+                    value={unitPrice}
+                    onChange={(e) => setUnitPrice(Number(e.target.value))}
+                    className="tabular-nums"
+                    style={{ padding: "6px 8px", fontSize: 12.5, textAlign: "right", fontWeight: 700 }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: "#475569", display: "block", marginBottom: 3 }}>VAT (%)</label>
+                  <select
+                    value={vatRate}
+                    disabled={docType !== "VAT_INVOICE"}
+                    onChange={(e) => setVatRate(Number(e.target.value))}
+                    style={{ padding: "6px 6px", fontSize: 12.5 }}
+                  >
+                    <option value={0}>0%</option>
+                    <option value={8}>8%</option>
+                    <option value={10}>10%</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Hàng 3: Ghi chú + Tổng hợp tiền & Nút Xuất Hóa Đơn */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", paddingTop: 4, borderTop: "1px solid #f1f5f9" }}>
+                <input
+                  type="text"
+                  placeholder="Ghi chú / Số hợp đồng / Biển số xe bồn nhận dầu (VD: Xe 63C-123.45)..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  style={{ flex: "1 1 280px", padding: "6px 10px", fontSize: 12.5, borderRadius: 6, border: "1px solid var(--line)" }}
+                />
+
+                <div className="tabular-nums" style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 12.5, background: "#f8fafc", padding: "5px 12px", borderRadius: 6, border: "1px solid #e2e8f0" }}>
+                  <span style={{ color: "#475569" }}>Chưa thuế: <strong>{subtotal.toLocaleString("vi-VN")} đ</strong></span>
+                  <span style={{ color: "#cbd5e1" }}>|</span>
+                  <span style={{ color: "#475569" }}>VAT ({docType === "VAT_INVOICE" ? vatRate : 0}%): <strong>{vatAmount.toLocaleString("vi-VN")} đ</strong></span>
+                  <span style={{ color: "#cbd5e1" }}>|</span>
+                  <span style={{ color: "#059669", fontSize: 13.5, fontWeight: 800 }}>Tổng TT: {totalAmount.toLocaleString("vi-VN")} đ</span>
+                </div>
+
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => {
+                      setCustomerName("");
+                      setTaxCode("");
+                      setTaxLookupError(null);
+                      setTaxLookupSuccess(null);
+                      setDescription("");
+                    }}
+                    style={{ padding: "6px 12px", fontSize: 12.5 }}
+                  >
+                    Làm mới
+                  </button>
+                  <button
+                    type="submit"
+                    className="button primary"
+                    disabled={submitting}
+                    style={{ padding: "6px 14px", fontSize: 13, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
+                  >
+                    <AppIcon name="Check" size={14} />
+                    {submitting ? "Đang lưu..." : "Xác Nhận Xuất Hóa Đơn"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
         </div>
 
         {/* Toolbar & Filter */}
@@ -548,16 +844,6 @@ export default function SalesInvoiceScreen() {
               )}
             </div>
           </div>
-
-          <button
-            type="button"
-            className="button primary"
-            onClick={() => setShowCreateModal(true)}
-            style={{ fontWeight: 700 }}
-          >
-            <AppIcon name="TrendingUp" />
-            + Lập Hóa Đơn Bán Hàng
-          </button>
         </div>
 
         {/* Invoices Data Table */}
@@ -858,8 +1144,8 @@ export default function SalesInvoiceScreen() {
                 })}
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: "center", padding: "24px", color: "var(--muted)" }}>
-                      Không có hóa đơn nào khớp với bộ lọc.
+                    <td colSpan={9} style={{ textAlign: "center", padding: "24px", color: "var(--muted)" }}>
+                      {loading ? "Đang tải danh sách hóa đơn bán hàng..." : "Không có hóa đơn nào khớp với bộ lọc."}
                     </td>
                   </tr>
                 )}
@@ -867,7 +1153,7 @@ export default function SalesInvoiceScreen() {
             </table>
           </div>
 
-{/* Pagination */}
+          {/* Pagination */}
           <Pagination
             currentPage={currentPage}
             totalItems={filtered.length}
@@ -876,349 +1162,6 @@ export default function SalesInvoiceScreen() {
             onPageSizeChange={setPageSize}
           />
         </div>
-
-        {/* Modal: Lập Hóa Đơn Bán Hàng */}
-        {showCreateModal && (
-          <div
-            style={{
-              position: "fixed",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              background: "rgba(0, 0, 0, 0.45)",
-              display: "grid",
-              placeItems: "center",
-              zIndex: 1000
-            }}
-          >
-            <div
-              style={{
-                background: "#ffffff",
-                borderRadius: 8,
-                width: "90%",
-                maxWidth: 680,
-                maxHeight: "90vh",
-                overflowY: "auto",
-                boxShadow: "0 20px 40px rgba(0, 0, 0, 0.2)",
-                padding: 24
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, borderBottom: "1px solid var(--line)", paddingBottom: 10 }}>
-                <h3 style={{ margin: 0, color: "var(--ink)", fontSize: 17, display: "flex", alignItems: "center", gap: 8 }}>
-                  <AppIcon name="TrendingUp" size={18} style={{ color: "var(--brand)" }} />
-                  Lập Hóa Đơn Xuất Bán Hàng Xưởng Dầu Dừa
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  style={{ background: "none", border: "none", fontSize: 18, cursor: "pointer", display: "grid", placeItems: "center", padding: 4 }}
-                >
-                  <AppIcon name="X" size={18} />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreateSubmit} style={{ display: "grid", gap: 14 }}>
-                <div className="modal-grid-2">
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Loại chứng từ
-                    </label>
-                    <select
-                      value={docType}
-                      onChange={(e) => setDocType(e.target.value as any)}
-                    >
-                      <option value="VAT_INVOICE">Hóa đơn GTGT Điện tử</option>
-                      <option value="SALES_RECEIPT">Phiếu xuất bán lẻ / Bán phụ phẩm</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Số hóa đơn / Phiếu
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={voucherNo}
-                      onChange={(e) => setVoucherNo(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="modal-grid-2">
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Ngày lập hóa đơn
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={voucherDate}
-                      onChange={(e) => {
-                        setVoucherDate(e.target.value);
-                        const vDate = new Date(e.target.value || Date.now());
-                        const newDue = new Date(vDate.getTime() + creditDays * 86400000);
-                        setDueDate(newDue.toISOString().slice(0, 10));
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Ký hiệu hóa đơn
-                    </label>
-                    <input
-                      type="text"
-                      value={invoiceSeries}
-                      onChange={(e) => setInvoiceSeries(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                {/* Credit terms row */}
-                <div className="modal-grid-2" style={{ background: "#f8fafc", padding: 10, borderRadius: 6, border: "1px solid #e2e8f0" }}>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "#0369a1", display: "block", marginBottom: 4 }}>
-                      Thời hạn công nợ (Hạn nợ N ngày) *
-                    </label>
-                    <select
-                      value={creditDays}
-                      onChange={(e) => {
-                        const days = Number(e.target.value);
-                        setCreditDays(days);
-                        const vDate = new Date(voucherDate || Date.now());
-                        const newDue = new Date(vDate.getTime() + days * 86400000);
-                        setDueDate(newDue.toISOString().slice(0, 10));
-                      }}
-                      style={{ width: "100%", padding: "7px 10px", borderRadius: 6, border: "1px solid var(--line)", fontWeight: 600 }}
-                    >
-                      <option value={0}>Thanh toán ngay khi giao hàng (0 ngày)</option>
-                      <option value={7}>Công nợ 7 ngày (Gối đầu 1 tuần)</option>
-                      <option value={15}>Công nợ 15 ngày (Nửa tháng)</option>
-                      <option value={30}>Công nợ 30 ngày (1 tháng)</option>
-                      <option value={45}>Công nợ 45 ngày</option>
-                      <option value={60}>Công nợ 60 ngày</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "#0369a1", display: "block", marginBottom: 4 }}>
-                      Hạn thanh toán dự kiến *
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={dueDate}
-                      onChange={(e) => {
-                        setDueDate(e.target.value);
-                        const vDate = new Date(voucherDate).getTime();
-                        const dDate = new Date(e.target.value).getTime();
-                        const diff = Math.round((dDate - vDate) / 86400000);
-                        setCreditDays(Math.max(0, diff));
-                      }}
-                      style={{ width: "100%", padding: "7px 10px", borderRadius: 6, border: "1px solid var(--line)" }}
-                    />
-                  </div>
-                </div>
-
-                <div className="modal-grid-2">
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                      <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)" }}>
-                        Mã số thuế (nếu có)
-                      </label>
-                      <span style={{ fontSize: 11, color: "var(--brand)", fontWeight: 600 }}>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><AppIcon name="Zap" size={11} /> Auto-fill tên DN</span>
-                      </span>
-                    </div>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <input
-                        type="text"
-                        placeholder="Nhập MST (VD: 0300588569, 1300994511)..."
-                        value={taxCode}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setTaxCode(val);
-                          setTaxLookupError(null);
-                          setTaxLookupSuccess(null);
-                          const clean = val.trim().replace(/[^0-9-]/g, "");
-                          if (clean.length === 10 || clean.length === 13 || clean.length === 14) {
-                            handleLookupTaxCode(clean);
-                          }
-                        }}
-                        onBlur={() => {
-                          const clean = taxCode.trim().replace(/[^0-9-]/g, "");
-                          if (clean.length >= 8 && !taxLookupSuccess && !customerName) {
-                            handleLookupTaxCode(clean);
-                          }
-                        }}
-                        style={{ flex: 1 }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleLookupTaxCode()}
-                        disabled={taxLookupLoading || !taxCode.trim()}
-                        style={{
-                          padding: "0 12px",
-                          background: taxLookupLoading ? "#94a3b8" : "var(--brand)",
-                          color: "#fff",
-                          border: "none",
-                          borderRadius: 6,
-                          fontSize: 12,
-                          fontWeight: 600,
-                          cursor: taxLookupLoading ? "not-allowed" : "pointer",
-                          whiteSpace: "nowrap",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4
-                        }}
-                        title="Tra cứu API để tự động điền Tên doanh nghiệp"
-                      >
-                        {taxLookupLoading ? "Đang tìm..." : "Tra cứu MST"}
-                      </button>
-                    </div>
-                    {taxLookupError && (
-                      <div style={{ fontSize: 11, color: "#dc2626", marginTop: 4 }}>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><AppIcon name="AlertTriangle" size={11} /> {taxLookupError}</span>
-                      </div>
-                    )}
-                    {taxLookupSuccess && (
-                      <div style={{ fontSize: 11, color: "#059669", marginTop: 4, fontWeight: 500 }}>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><AppIcon name="CheckCircle2" size={11} /> {taxLookupSuccess}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Tên Khách hàng / Doanh nghiệp thu mua *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="VD: Công ty Cổ phần Sữa Việt Nam..."
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="modal-grid-2" style={{ background: "#f8faf9", padding: 12, borderRadius: 6 }}>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Sản phẩm xuất bán
-                    </label>
-                    <select
-                      value={productType}
-                      onChange={(e) => handleProductChange(e.target.value as any)}
-                      style={{ fontWeight: 700 }}
-                    >
-                      <optgroup label="Nhóm Dầu Dừa (Xuất xưởng / tinh chế)">
-                        <option value="CRUDE_OIL">Dầu thô xuất xưởng</option>
-                        <option value="FILTERED_OIL">Dầu lọc sạch (khung bản / ly tâm)</option>
-                      </optgroup>
-                      <optgroup label="Nhóm Cám Dừa (3 loại chuẩn xưởng)">
-                        <option value="MEAL_BROWN">Cám nâu (ép nguyên vỏ/lụa đậm)</option>
-                        <option value="MEAL_WHITE">Cám trắng (gọt vỏ lụa, giá trị cao)</option>
-                        <option value="MEAL_WHOLE">Cám nguyên (hỗn hợp tiêu chuẩn)</option>
-                      </optgroup>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Đơn vị tính
-                    </label>
-                    <input
-                      type="text"
-                      value={unit}
-                      onChange={(e) => setUnit(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="modal-grid-3">
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Số lượng xuất bán ({unit})
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      value={quantity}
-                      onChange={(e) => setQuantity(Number(e.target.value))}
-                      style={{ textAlign: "right", fontWeight: 700 }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Đơn giá bán (đ/{unit}) *
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="100"
-                      value={unitPrice}
-                      onChange={(e) => setUnitPrice(Number(e.target.value))}
-                      style={{ width: "100%", padding: "7px 10px", borderRadius: 6, border: "1px solid var(--line)", textAlign: "right", fontWeight: 700 }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                      Thuế suất VAT (%)
-                    </label>
-                    <select
-                      value={vatRate}
-                      disabled={docType !== "VAT_INVOICE"}
-                      onChange={(e) => setVatRate(Number(e.target.value))}
-                      style={{ width: "100%", padding: "7px 10px", borderRadius: 6, border: "1px solid var(--line)" }}
-                    >
-                      <option value={0}>0%</option>
-                      <option value={8}>8% (Giảm thuế)</option>
-                      <option value={10}>10%</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Calculation Summary Box */}
-                <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 6, padding: "10px 14px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4, fontSize: 13 }}>
-                    <span>Thành tiền chưa thuế:</span>
-                    <strong className="tabular-nums">{subtotal.toLocaleString("vi-VN")} đ</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4, fontSize: 13, color: "var(--muted)" }}>
-                    <span>Tiền thuế GTGT ({vatRate}%):</span>
-                    <span className="tabular-nums">{vatAmount.toLocaleString("vi-VN")} đ</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 800, color: "#166534", borderTop: "1px solid #bbf7d0", paddingTop: 4 }}>
-                    <span>Tổng tiền thanh toán:</span>
-                    <span className="tabular-nums">{totalAmount.toLocaleString("vi-VN")} đ</span>
-                  </div>
-                </div>
-
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>
-                    Ghi chú / Số hợp đồng / Số xe nhận dầu
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="VD: Xe bồn 63C-123.45 lấy dầu..."
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    style={{ width: "100%", padding: "7px 10px", borderRadius: 6, border: "1px solid var(--line)" }}
-                  />
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 10 }}>
-                  <button type="button" className="button" onClick={() => setShowCreateModal(false)}>
-                    Hủy bỏ
-                  </button>
-                  <button type="submit" className="button primary" disabled={submitting} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <AppIcon name="Check" size={15} />
-                    {submitting ? "Đang lưu..." : "Xác Nhận Xuất Hóa Đơn"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
 
         {/* Modal: Lập Phiếu Thu / Báo Có Thanh Toán (Hỗ trợ Trả 1 phần / Trả góp) */}
         {payingInvoice && (() => {
