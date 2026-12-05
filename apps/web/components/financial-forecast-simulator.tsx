@@ -70,7 +70,7 @@ export function FinancialForecastSimulator({
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <div>
           <div style={{ fontSize: "15px", fontWeight: 700, color: "#0f172a", display: "flex", alignItems: "center", gap: 8 }}>
-            <AppIcon name="Sliders" size={17} style={{ color: "#0284c7" }} />
+            <AppIcon name="Sliders" size={17} style={{ color: "#475569" }} />
             Mô phỏng Độ nhạy &amp; Dự báo Dòng tiền (What-If Analysis)
           </div>
           <div style={{ fontSize: "12px", color: "var(--muted)", marginTop: 2 }}>
@@ -89,10 +89,10 @@ export function FinancialForecastSimulator({
             style={{
               padding: "5px 12px",
               fontSize: "12px",
-              fontWeight: isConservative ? 700 : 500,
-              background: isConservative ? "#fee2e2" : "#f8fafc",
-              color: isConservative ? "#991b1b" : "#64748b",
-              border: isConservative ? "1px solid #f87171" : "1px solid #e2e8f0",
+              fontWeight: isConservative ? 600 : 500,
+              background: isConservative ? "#0F172A" : "#f8fafc",
+              color: isConservative ? "#ffffff" : "#475569",
+              border: isConservative ? "1px solid #0F172A" : "1px solid #e2e8f0",
               borderRadius: "6px",
               cursor: "pointer",
               transition: "all 0.15s",
@@ -101,7 +101,7 @@ export function FinancialForecastSimulator({
               gap: 6
             }}
           >
-            <AppIcon name="ShieldAlert" size={13} style={{ color: isConservative ? "#991b1b" : "#64748b" }} />
+            <AppIcon name="ShieldAlert" size={13} style={{ color: isConservative ? "#ffffff" : "#64748b" }} />
             Thận trọng (-15% DT, +25% CP)
           </button>
           <button
@@ -113,10 +113,10 @@ export function FinancialForecastSimulator({
             style={{
               padding: "5px 12px",
               fontSize: "12px",
-              fontWeight: isBase ? 700 : 500,
-              background: isBase ? "#ecfdf5" : "#f8fafc",
-              color: isBase ? "#065f46" : "#64748b",
-              border: isBase ? "1px solid #6ee7b7" : "1px solid #e2e8f0",
+              fontWeight: isBase ? 600 : 500,
+              background: isBase ? "#0F172A" : "#f8fafc",
+              color: isBase ? "#ffffff" : "#475569",
+              border: isBase ? "1px solid #0F172A" : "1px solid #e2e8f0",
               borderRadius: "6px",
               cursor: "pointer",
               transition: "all 0.15s",
@@ -125,7 +125,7 @@ export function FinancialForecastSimulator({
               gap: 6
             }}
           >
-            <AppIcon name="Scale" size={13} style={{ color: isBase ? "#065f46" : "#64748b" }} />
+            <AppIcon name="Scale" size={13} style={{ color: isBase ? "#ffffff" : "#64748b" }} />
             Cơ sở (Giữ mức 3T)
           </button>
           <button
@@ -137,10 +137,10 @@ export function FinancialForecastSimulator({
             style={{
               padding: "5px 12px",
               fontSize: "12px",
-              fontWeight: isOptimistic ? 700 : 500,
-              background: isOptimistic ? "#e0f2fe" : "#f8fafc",
-              color: isOptimistic ? "#0369a1" : "#64748b",
-              border: isOptimistic ? "1px solid #7dd3fc" : "1px solid #e2e8f0",
+              fontWeight: isOptimistic ? 600 : 500,
+              background: isOptimistic ? "#0F172A" : "#f8fafc",
+              color: isOptimistic ? "#ffffff" : "#475569",
+              border: isOptimistic ? "1px solid #0F172A" : "1px solid #e2e8f0",
               borderRadius: "6px",
               cursor: "pointer",
               transition: "all 0.15s",
@@ -149,7 +149,7 @@ export function FinancialForecastSimulator({
               gap: 6
             }}
           >
-            <AppIcon name="TrendingUp" size={13} style={{ color: isOptimistic ? "#0369a1" : "#64748b" }} />
+            <AppIcon name="TrendingUp" size={13} style={{ color: isOptimistic ? "#ffffff" : "#64748b" }} />
             Lạc quan (+15% DT, -5% CP)
           </button>
         </div>
@@ -180,7 +180,7 @@ export function FinancialForecastSimulator({
             step="5"
             value={revAdjPct}
             onChange={(e) => setRevAdjPct(Number(e.target.value))}
-            style={{ width: "100%", accentColor: "#15936b", cursor: "pointer" }}
+            style={{ width: "100%", accentColor: "#0F172A", cursor: "pointer" }}
           />
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10.5px", color: "var(--muted)", marginTop: 4 }}>
             <span>-25% (Hạ giá/Ế ẩm)</span>
@@ -212,7 +212,7 @@ export function FinancialForecastSimulator({
             step="5"
             value={opexAdjPct}
             onChange={(e) => setOpexAdjPct(Number(e.target.value))}
-            style={{ width: "100%", accentColor: "#dc2626", cursor: "pointer" }}
+            style={{ width: "100%", accentColor: "#0F172A", cursor: "pointer" }}
           />
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10.5px", color: "var(--muted)", marginTop: 4 }}>
             <span>-15% (Dừa rẻ)</span>
@@ -226,7 +226,7 @@ export function FinancialForecastSimulator({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 10 }}>
         <div style={{ background: "#f8fafc", padding: "10px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
           <div style={{ fontSize: "11px", color: "var(--muted)" }}>EBITDA dự báo / tháng</div>
-          <div style={{ fontSize: "16px", fontWeight: 800, color: forecastEbitdaM >= 0 ? "#0284c7" : "#dc2626", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+          <div style={{ fontSize: "16px", fontWeight: 800, color: forecastEbitdaM >= 0 ? "#0F172A" : "#dc2626", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
             {(forecastEbitdaM / 1000000).toFixed(1)} Tr
           </div>
           <div style={{ fontSize: "10px", color: "var(--muted)", marginTop: 2 }}>
@@ -236,7 +236,7 @@ export function FinancialForecastSimulator({
 
         <div style={{ background: "#f8fafc", padding: "10px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
           <div style={{ fontSize: "11px", color: "var(--muted)" }}>Tổng EBITDA (12T)</div>
-          <div style={{ fontSize: "16px", fontWeight: 800, color: "#059669", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+          <div style={{ fontSize: "16px", fontWeight: 800, color: "#0F172A", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
             {(totalEbitda12M / 1000000000).toFixed(2)} Tỷ
           </div>
           <div style={{ fontSize: "10px", color: "var(--muted)", marginTop: 2 }}>
@@ -246,7 +246,7 @@ export function FinancialForecastSimulator({
 
         <div style={{ background: "#f8fafc", padding: "10px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
           <div style={{ fontSize: "11px", color: "var(--muted)" }}>Dòng tiền T12 (sau CAPEX)</div>
-          <div style={{ fontSize: "16px", fontWeight: 800, color: endingCumCf12MCapex >= 0 ? "#10b981" : "#ef4444", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+          <div style={{ fontSize: "16px", fontWeight: 800, color: endingCumCf12MCapex >= 0 ? "#059669" : "#dc2626", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
             {endingCumCf12MCapex >= 0 ? `+${(endingCumCf12MCapex / 1000000000).toFixed(2)}` : (endingCumCf12MCapex / 1000000000).toFixed(2)} Tỷ
           </div>
           <div style={{ fontSize: "10px", color: "var(--muted)", marginTop: 2 }}>
@@ -256,7 +256,7 @@ export function FinancialForecastSimulator({
 
         <div style={{ background: "#f8fafc", padding: "10px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
           <div style={{ fontSize: "11px", color: "var(--muted)" }}>Hoàn vốn Vốn Góp (3.5T)</div>
-          <div style={{ fontSize: "16px", fontWeight: 800, color: "#d97706", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+          <div style={{ fontSize: "16px", fontWeight: 800, color: "#0F172A", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
             {paybackEquityMonths !== null ? `${paybackEquityMonths.toFixed(2)} Tháng` : "Không thể"}
           </div>
           <div style={{ fontSize: "10px", color: "var(--muted)", marginTop: 2 }}>
@@ -270,7 +270,7 @@ export function FinancialForecastSimulator({
             style={{
               fontSize: "12px",
               fontWeight: 700,
-              color: isConservative ? "#b91c1c" : isBase ? "#047857" : "#0369a1",
+              color: isConservative ? "#dc2626" : "#0F172A",
               marginTop: 4,
               display: "flex",
               alignItems: "center",
@@ -279,17 +279,17 @@ export function FinancialForecastSimulator({
           >
             {isConservative ? (
               <>
-                <AppIcon name="AlertTriangle" size={13} style={{ color: "#b91c1c" }} />
+                <AppIcon name="AlertTriangle" size={13} style={{ color: "#dc2626" }} />
                 <span>Cảnh báo Chi phí</span>
               </>
             ) : isBase ? (
               <>
-                <AppIcon name="CheckCircle2" size={13} style={{ color: "#047857" }} />
+                <AppIcon name="CheckCircle2" size={13} style={{ color: "#059669" }} />
                 <span>Khả thi &amp; Ổn định</span>
               </>
             ) : (
               <>
-                <AppIcon name="TrendingUp" size={13} style={{ color: "#0369a1" }} />
+                <AppIcon name="TrendingUp" size={13} style={{ color: "#0F172A" }} />
                 <span>Tăng trưởng Mạnh</span>
               </>
             )}

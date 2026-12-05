@@ -109,11 +109,9 @@ export function PaybackCurveChart({
     .map((p, idx) => `${idx === 0 ? "M" : "L"} ${getX(p.monthIndex).toFixed(1)} ${getY(p.cumCashFlow).toFixed(1)}`)
     .join(" ");
 
-  // Fill area between curve and zero line
-  const allPathD = points
-    .map((p, idx) => `${idx === 0 ? "M" : "L"} ${getX(p.monthIndex).toFixed(1)} ${getY(p.cumCashFlow).toFixed(1)}`)
-    .join(" ");
-  const areaD = `${allPathD} L ${getX(12).toFixed(1)} ${zeroY.toFixed(1)} L ${getX(0).toFixed(1)} ${zeroY.toFixed(1)} Z`;
+  // Fill area between curve and zero line (split Actual vs Forecast)
+  const actualAreaD = `${actualPathD} L ${getX(3).toFixed(1)} ${zeroY.toFixed(1)} L ${getX(0).toFixed(1)} ${zeroY.toFixed(1)} Z`;
+  const forecastAreaD = `${forecastPathD} L ${getX(12).toFixed(1)} ${zeroY.toFixed(1)} L ${getX(3).toFixed(1)} ${zeroY.toFixed(1)} Z`;
 
   // Payback X coordinate
   const paybackX = paybackMonth !== null ? getX(paybackMonth) : null;
@@ -145,7 +143,10 @@ export function PaybackCurveChart({
                 border: "1px solid #a7f3d0",
                 padding: "2px 8px",
                 borderRadius: "12px",
-                fontWeight: 600
+                fontWeight: 600,
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+                fontVariantNumeric: "tabular-nums"
               }}
             >
               {paybackMonth ? `Hoàn vốn: ${paybackMonth.toFixed(2)} Tháng` : "Chưa hoàn vốn"}
@@ -166,7 +167,7 @@ export function PaybackCurveChart({
               fontSize: "12px",
               fontWeight: viewMode === "capex" ? 700 : 500,
               background: viewMode === "capex" ? "#ffffff" : "transparent",
-              color: viewMode === "capex" ? "#0284c7" : "#64748b",
+              color: viewMode === "capex" ? "#2563EB" : "#64748b",
               border: "none",
               borderRadius: "6px",
               cursor: "pointer",
@@ -184,7 +185,7 @@ export function PaybackCurveChart({
               fontSize: "12px",
               fontWeight: viewMode === "equity" ? 700 : 500,
               background: viewMode === "equity" ? "#ffffff" : "transparent",
-              color: viewMode === "equity" ? "#16a34a" : "#64748b",
+              color: viewMode === "equity" ? "#2563EB" : "#64748b",
               border: "none",
               borderRadius: "6px",
               cursor: "pointer",
@@ -201,17 +202,17 @@ export function PaybackCurveChart({
       <div style={{ position: "relative", width: "100%", overflowX: "auto" }}>
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-          style={{ width: "100%", height: "auto", minWidth: "500px", display: "block" }}
+          style={{ width: "100%", height: "auto", minWidth: 0, display: "block" }}
         >
           <defs>
-            <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#10b981" stopOpacity="0.25" />
-              <stop offset="60%" stopColor="#10b981" stopOpacity="0.05" />
-              <stop offset="100%" stopColor="#ef4444" stopOpacity="0.15" />
+            <linearGradient id="actualAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#059669" stopOpacity="0.08" />
+              <stop offset="55%" stopColor="#059669" stopOpacity="0.02" />
+              <stop offset="100%" stopColor="#E11D48" stopOpacity="0.08" />
             </linearGradient>
-            <linearGradient id="lineActualGrad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#059669" />
-              <stop offset="100%" stopColor="#10b981" />
+            <linearGradient id="forecastAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#2563EB" stopOpacity="0.08" />
+              <stop offset="100%" stopColor="#2563EB" stopOpacity="0.01" />
             </linearGradient>
           </defs>
 
@@ -270,20 +271,31 @@ export function PaybackCurveChart({
             y={padTop + 12}
             textAnchor="start"
             fontSize="9"
-            fill="#0284c7"
+            fill="#2563EB"
             fontWeight="700"
           >
+            <title>Dự báo tuyến tính dựa trên hiệu suất 3T đầu (chưa bao gồm biến động mùa vụ dừa)</title>
             Dự báo →
           </text>
+          <text
+            x={getX(3) + 56}
+            y={padTop + 12}
+            textAnchor="start"
+            fontSize="8"
+            fill="#64748b"
+          >
+            Dự báo tuyến tính dựa trên hiệu suất 3T đầu (chưa bao gồm biến động mùa vụ dừa)
+          </text>
 
-          {/* Area fill */}
-          <path d={areaD} fill="url(#areaGradient)" />
+          {/* Area fills (Actual vs Forecast) */}
+          <path d={actualAreaD} fill="url(#actualAreaGrad)" />
+          <path d={forecastAreaD} fill="url(#forecastAreaGrad)" />
 
           {/* Forecast Path (T3 - T12) dashed */}
           <path
             d={forecastPathD}
             fill="none"
-            stroke="#0284c7"
+            stroke="#2563EB"
             strokeWidth="2.5"
             strokeDasharray="6 4"
           />
@@ -292,20 +304,20 @@ export function PaybackCurveChart({
           <path
             d={actualPathD}
             fill="none"
-            stroke="url(#lineActualGrad)"
+            stroke="#059669"
             strokeWidth="3.2"
           />
 
           {/* Payback Point Marker */}
           {paybackX !== null && (
             <g>
-              <circle cx={paybackX} cy={zeroY} r="5" fill="#f59e0b" stroke="#ffffff" strokeWidth="2" />
+              <circle cx={paybackX} cy={zeroY} r="5" fill="#0F172A" stroke="#ffffff" strokeWidth="2" />
               <line
                 x1={paybackX}
                 y1={zeroY - 24}
                 x2={paybackX}
                 y2={zeroY}
-                stroke="#f59e0b"
+                stroke="#0F172A"
                 strokeWidth="1.5"
                 strokeDasharray="2 2"
               />
@@ -315,14 +327,14 @@ export function PaybackCurveChart({
                 width="84"
                 height="18"
                 rx="4"
-                fill="#f59e0b"
+                fill="#0F172A"
               />
               <text
                 x={paybackX}
                 y={zeroY - 25}
                 textAnchor="middle"
                 fontSize="9.5"
-                fontWeight="800"
+                fontWeight="700"
                 fill="#ffffff"
               >
                 Hoàn vốn {paybackMonth?.toFixed(2)}T
@@ -351,7 +363,13 @@ export function PaybackCurveChart({
                   cx={cx}
                   cy={cy}
                   r={isHovered ? 6 : p.monthIndex <= 3 ? 4.5 : 3.5}
-                  fill={p.cumCashFlow >= 0 ? "#10b981" : "#ef4444"}
+                  fill={
+                    p.monthIndex <= 3
+                      ? p.cumCashFlow >= 0
+                        ? "#059669"
+                        : "#E11D48"
+                      : "#2563EB"
+                  }
                   stroke="#ffffff"
                   strokeWidth="2"
                 />
@@ -388,14 +406,15 @@ export function PaybackCurveChart({
               boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
               display: "flex",
               flexDirection: "column",
-              gap: 3
+              gap: 3,
+              fontVariantNumeric: "tabular-nums"
             }}
           >
             <div style={{ fontWeight: 700, borderBottom: "1px solid #334155", paddingBottom: 2, marginBottom: 2 }}>
               Tháng {points[hoveredMonth].month} ({points[hoveredMonth].isActual ? "Số liệu thực tế" : "Dự phóng kịch bản"})
             </div>
             <div>Doanh thu: {(points[hoveredMonth].revenue / 1000000).toFixed(1)} Tr đ</div>
-            <div>Chi phí OpEx: {(points[hoveredMonth].opex / 1000000).toFixed(1)} Tr đ</div>
+            <div>Giá vốn &amp; Vận hành: {(points[hoveredMonth].opex / 1000000).toFixed(1)} Tr đ</div>
             <div>EBITDA: {(points[hoveredMonth].ebitda / 1000000).toFixed(1)} Tr đ</div>
             <div
               style={{
@@ -430,16 +449,16 @@ export function PaybackCurveChart({
             <strong style={{ color: "#0f172a" }}>Nét liền:</strong> Đã vận hành (T0–T3)
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <span style={{ width: 14, height: 3, background: "#0284c7", borderRadius: 2 }} />
+            <span style={{ width: 14, height: 3, background: "#2563EB", borderRadius: 2 }} />
             <strong style={{ color: "#0f172a" }}>Nét đứt:</strong> Dự báo (T4–T12)
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#f59e0b" }} />
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#0F172A" }} />
             <strong style={{ color: "#0f172a" }}>Mốc hòa vốn</strong>
           </span>
         </div>
 
-        <div style={{ color: "#059669", fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
+        <div style={{ color: "#334155", fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
           <AppIcon name="CheckCircle2" size={13} style={{ color: "#059669" }} />
           <span>
             {viewMode === "capex"

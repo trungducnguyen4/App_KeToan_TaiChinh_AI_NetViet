@@ -8,8 +8,11 @@ import { ModulesController } from "./modules.controller";
 import { ProductionController } from "./production.controller";
 import { PurchasingController } from "./purchasing.controller";
 import { SalesController } from "./sales.controller";
+import { StorageService } from "../storage/storage.service";
 import { SuppliersController } from "./suppliers.controller";
 import { SyncController } from "./sync.controller";
+import { SystemController } from "./system.controller";
+import { SystemService } from "./system.service";
 import { TaxLookupController } from "./tax-lookup.controller";
 import { VouchersController } from "./vouchers.controller";
 import { WorkitService } from "./workit.service";
@@ -28,9 +31,10 @@ import { WorkitService } from "./workit.service";
     ApprovalsController,
     SyncController,
     TaxLookupController,
-    JobsController
+    JobsController,
+    SystemController
   ],
-  providers: [WorkitService],
-  exports: [WorkitService]
+  providers: [WorkitService, SystemService, StorageService],
+  exports: [WorkitService, SystemService, StorageService]
 })
 export class WorkitModule {}

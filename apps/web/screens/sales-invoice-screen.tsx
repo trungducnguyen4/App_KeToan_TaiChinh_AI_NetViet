@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
 import { fetchApi, postApi } from "../lib/api";
@@ -51,13 +51,13 @@ type SalesInvoiceItem = {
 
 const PRODUCT_DEFINITIONS: Record<
   SalesProductType,
-  { name: string; category: "OIL" | "MEAL"; defaultPrice: number; defaultVat: number; badgeColor: string; badgeBg: string }
+  { name: string; category: "OIL" | "MEAL"; defaultPrice: number; defaultVat: number; badgeColor: string; badgeBg: string; badgeBorder?: string }
 > = {
   CRUDE_OIL: { name: "Dầu thô", category: "OIL", defaultPrice: 30000, defaultVat: 8, badgeColor: "#0369a1", badgeBg: "#e0f2fe" },
   FILTERED_OIL: { name: "Dầu lọc", category: "OIL", defaultPrice: 33500, defaultVat: 8, badgeColor: "#047857", badgeBg: "#d1fae5" },
   BYPRODUCT: { name: "Cám thành phẩm", category: "MEAL", defaultPrice: 1400, defaultVat: 0, badgeColor: "#92400e", badgeBg: "#fef3c7" },
   MEAL_BROWN: { name: "Cám nâu", category: "MEAL", defaultPrice: 1250, defaultVat: 0, badgeColor: "#78350f", badgeBg: "#fef3c7" },
-  MEAL_WHITE: { name: "Cám trắng", category: "MEAL", defaultPrice: 1850, defaultVat: 0, badgeColor: "#4338ca", badgeBg: "#e0e7ff" },
+  MEAL_WHITE: { name: "Cám trắng", category: "MEAL", defaultPrice: 1850, defaultVat: 0, badgeColor: "#334155", badgeBg: "#ffffff", badgeBorder: "#cbd5e1" },
   MEAL_WHOLE: { name: "Cám nguyên", category: "MEAL", defaultPrice: 1500, defaultVat: 0, badgeColor: "#b45309", badgeBg: "#fef3c7" }
 };
 
@@ -67,6 +67,12 @@ export default function SalesInvoiceScreen() {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterPayment, setFilterPayment] = useState<string>("ALL");
   const [filterProduct, setFilterProduct] = useState<string>("ALL");
+  const [filterDueStatus, setFilterDueStatus] = useState<string>("ALL");
+  const [dateFilterField, setDateFilterField] = useState<"voucherDate" | "dueDate">("voucherDate");
+  const [filterDateFrom, setFilterDateFrom] = useState<string>("");
+  const [filterDateTo, setFilterDateTo] = useState<string>("");
+  const [sortField, setSortField] = useState<"voucherDate" | "dueDate" | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   // Period and Pagination state
   const [period, setPeriod] = useState<PeriodFilterValue>("3M");
@@ -295,8 +301,25 @@ export default function SalesInvoiceScreen() {
       inv.productType === filterProduct ||
       (filterProduct === "ALL_OIL" && isOil(inv.productType)) ||
       (filterProduct === "ALL_MEAL" && isMeal(inv.productType));
-    return matchSearch && matchPayment && matchProduct;
+    const matchDueStatus =
+      filterDueStatus === "ALL" ||
+      (filterDueStatus === "OVERDUE" && inv.paymentStatus !== "PAID" && inv.isOverdue) ||
+      (filterDueStatus === "DUE_SOON" && inv.paymentStatus !== "PAID" && !inv.isOverdue && (inv.daysUntilDue ?? 999) <= 7) ||
+      (filterDueStatus === "ON_TIME" && inv.paymentStatus !== "PAID" && !inv.isOverdue && (inv.daysUntilDue ?? 0) > 7) ||
+      (filterDueStatus === "PAID" && inv.paymentStatus === "PAID");
+    const targetDate = dateFilterField === "dueDate" ? (inv.dueDate || "") : (inv.voucherDate || "");
+    const matchDateFrom = !filterDateFrom || (targetDate !== "" && targetDate >= filterDateFrom);
+    const matchDateTo = !filterDateTo || (targetDate !== "" && targetDate <= filterDateTo);
+    return matchSearch && matchPayment && matchProduct && matchDueStatus && matchDateFrom && matchDateTo;
   });
+
+  const sortedFiltered = sortField
+    ? [...filtered].sort((a, b) => {
+        const valA = (sortField === "dueDate" ? a.dueDate : a.voucherDate) || "";
+        const valB = (sortField === "dueDate" ? b.dueDate : b.voucherDate) || "";
+        return sortDir === "asc" ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      })
+    : filtered;
 
   // Paged invoices
   // Rich metrics for Box 1 & Box 4
@@ -306,7 +329,7 @@ export default function SalesInvoiceScreen() {
   const collectionRate = totalRevenue > 0 ? ((totalCollected / totalRevenue) * 100).toFixed(0) : "0";
   const unpaidCount = periodInvoices.filter((i) => i.paymentStatus !== "PAID").length;
 
-  const pagedInvoices = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pagedInvoices = sortedFiltered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   // Segments calculation for Donut Chart
   const oilInvoices = periodInvoices.filter((i) => isOil(i.productType));
   const mealInvoices = periodInvoices.filter((i) => isMeal(i.productType));
@@ -349,48 +372,48 @@ export default function SalesInvoiceScreen() {
         </div>
 
         {/* 3 Box ngang hàng (33.33% mỗi box): Box Tài chính Doanh thu & Công nợ gộp + 2 Box Biểu đồ tròn Dầu Dừa & Cám Dừa */}
-        <div className="kpi-row-compact" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12, marginBottom: 16 }}>
+        <div className="kpi-row-compact" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, marginBottom: 10 }}>
           {/* Box 1 (33.33%): Gộp Tổng doanh thu xuất bán & Công nợ chưa thu */}
           <div
             className="kpi-card-compact"
             style={{
-              borderLeft: "4px solid #15936b",
-              padding: "10px 14px",
+              borderLeft: "3px solid #15936b",
+              padding: "6px 12px",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
-              minHeight: "84px"
+              minHeight: "62px"
             }}
           >
             {/* 2 Cột chỉ số chính: Doanh thu (Trái) & Công nợ (Phải) */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, alignItems: "baseline" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, alignItems: "baseline" }}>
               <div>
-                <span className="kpi-label" style={{ fontSize: "11px" }}>Tổng doanh thu xuất bán</span>
-                <div style={{ fontSize: "17px", fontWeight: 800, color: "#15936b", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+                <span className="kpi-label" style={{ fontSize: "10.5px" }}>Tổng doanh thu</span>
+                <div style={{ fontSize: "15px", fontWeight: 800, color: "#15936b", marginTop: 1, fontVariantNumeric: "tabular-nums" }}>
                   {(totalRevenue / 1000000).toFixed(1)} Tr
                 </div>
               </div>
               <div style={{ textAlign: "right" }}>
-                <span className="kpi-label" style={{ fontSize: "11px", color: overdueInvoices.length > 0 ? "#be123c" : "var(--muted)" }}>
+                <span className="kpi-label" style={{ fontSize: "10.5px", color: overdueInvoices.length > 0 ? "#be123c" : "var(--muted)" }}>
                   Công nợ chưa thu
                 </span>
-                <div style={{ fontSize: "17px", fontWeight: 800, color: overdueInvoices.length > 0 ? "#be123c" : unpaidTotal > 0 ? "#d94b35" : "#15936b", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+                <div style={{ fontSize: "15px", fontWeight: 800, color: overdueInvoices.length > 0 ? "#be123c" : unpaidTotal > 0 ? "#d94b35" : "#15936b", marginTop: 1, fontVariantNumeric: "tabular-nums" }}>
                   {unpaidTotal > 0 ? `${(unpaidTotal / 1000000).toFixed(1)} Tr` : "0 đ"}
                 </div>
               </div>
             </div>
 
             {/* Progress bar: Tỷ lệ thực thu & Nợ quá hạn */}
-            <div style={{ marginTop: 6, marginBottom: 4 }}>
+            <div style={{ marginTop: 4, marginBottom: 2 }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", color: "var(--muted)", marginBottom: 2 }}>
                 <span>Đã thu {collectionRate}% ({(totalCollected / 1000000).toFixed(1)} Tr)</span>
                 {overdueInvoices.length > 0 ? (
-                  <span style={{ color: "#be123c", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 4 }}><AppIcon name="AlertTriangle" size={11} /> Quá hạn: {(overdueTotal / 1000000).toFixed(1)} Tr</span>
+                  <span style={{ color: "#be123c", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 3 }}><AppIcon name="AlertTriangle" size={10} /> Quá hạn: {(overdueTotal / 1000000).toFixed(1)} Tr</span>
                 ) : (
                   <span style={{ color: "#15936b", fontWeight: 600 }}>Trong hạn</span>
                 )}
               </div>
-              <div style={{ width: "100%", height: 5, background: "#e2e8f0", borderRadius: 3, overflow: "hidden", display: "flex" }}>
+              <div style={{ width: "100%", height: 4, background: "#e2e8f0", borderRadius: 3, overflow: "hidden", display: "flex" }}>
                 <div style={{ width: `${Math.min(100, Number(collectionRate))}%`, height: "100%", background: "#15936b", transition: "width 0.3s ease" }} />
                 {unpaidTotal > 0 && (
                   <div style={{ width: `${Math.min(100 - Number(collectionRate), ((unpaidTotal / (totalRevenue || 1)) * 100))}%`, height: "100%", background: overdueInvoices.length > 0 ? "#f43f5e" : "#fbbf24" }} />
@@ -399,10 +422,10 @@ export default function SalesInvoiceScreen() {
             </div>
 
             {/* Subtext footer */}
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "var(--muted)", marginTop: 2 }}>
-              <span>{totalInvoicesCount} HĐ ({paidInvoicesCount} đã tất toán)</span>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10.5px", color: "var(--muted)" }}>
+              <span>{totalInvoicesCount} HĐ ({paidInvoicesCount} tất toán)</span>
               <span style={{ color: overdueInvoices.length > 0 ? "#be123c" : "var(--muted)", fontWeight: overdueInvoices.length > 0 ? 600 : 400 }}>
-                {unpaidCount > 0 ? `${unpaidCount} HĐ còn nợ` : "Đã thu đủ 100%"}
+                {unpaidCount > 0 ? `${unpaidCount} HĐ còn nợ` : "Thu đủ 100%"}
               </span>
             </div>
           </div>
@@ -445,18 +468,18 @@ export default function SalesInvoiceScreen() {
 
         {/* Toolbar & Filter */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 10, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flex: 1 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flex: "1 1 680px", flexWrap: "wrap" }}>
             <input
               type="text"
               placeholder="Tìm theo số HĐ, tên khách hàng, MST..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid var(--line)", minWidth: 260, fontSize: 13 }}
+              onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+              style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid var(--line)", width: 240, fontSize: 13 }}
             />
             <select
               value={filterPayment}
               onChange={(e) => setFilterPayment(e.target.value)}
-              style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--line)", fontSize: 13 }}
+              style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--line)", fontSize: 13, width: "auto" }}
             >
               <option value="ALL">Tất cả thanh toán</option>
               <option value="PAID">Đã thu đủ (PAID)</option>
@@ -466,8 +489,8 @@ export default function SalesInvoiceScreen() {
             </select>
             <select
               value={filterProduct}
-              onChange={(e) => setFilterProduct(e.target.value)}
-              style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--line)", fontSize: 13 }}
+              onChange={(e) => { setFilterProduct(e.target.value); setCurrentPage(1); }}
+              style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--line)", fontSize: 13, width: "auto" }}
             >
               <option value="ALL">Tất cả sản phẩm</option>
               <option value="ALL_OIL">Nhóm Dầu Dừa (Thô &amp; Lọc)</option>
@@ -478,6 +501,52 @@ export default function SalesInvoiceScreen() {
               <option value="MEAL_WHITE">-- Cám trắng</option>
               <option value="MEAL_WHOLE">-- Cám nguyên</option>
             </select>
+            <select
+              value={filterDueStatus}
+              onChange={(e) => { setFilterDueStatus(e.target.value); setCurrentPage(1); }}
+              style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--line)", fontSize: 13, width: "auto" }}
+            >
+              <option value="ALL">Tất cả hạn TT</option>
+              <option value="OVERDUE">Đã quá hạn</option>
+              <option value="DUE_SOON">Sắp đến hạn (≤ 7 ngày)</option>
+              <option value="ON_TIME">Còn hạn (&gt; 7 ngày)</option>
+              <option value="PAID">Đã tất toán</option>
+            </select>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#ffffff", border: "1px solid var(--line)", borderRadius: 6, padding: "2px 6px" }}>
+              <select
+                value={dateFilterField}
+                onChange={(e) => { setDateFilterField(e.target.value as "voucherDate" | "dueDate"); setCurrentPage(1); }}
+                style={{ border: "none", background: "transparent", fontSize: 12.5, fontWeight: 600, color: "#334155", outline: "none", cursor: "pointer", width: "auto" }}
+              >
+                <option value="voucherDate">Ngày lập:</option>
+                <option value="dueDate">Hạn TT:</option>
+              </select>
+              <input
+                type="date"
+                value={filterDateFrom}
+                onChange={(e) => { setFilterDateFrom(e.target.value); setCurrentPage(1); }}
+                title="Từ ngày"
+                style={{ border: "none", fontSize: 12, color: "#0f172a", outline: "none", padding: "3px 2px", width: "auto" }}
+              />
+              <span style={{ color: "#94a3b8", fontSize: 12 }}>–</span>
+              <input
+                type="date"
+                value={filterDateTo}
+                onChange={(e) => { setFilterDateTo(e.target.value); setCurrentPage(1); }}
+                title="Đến ngày"
+                style={{ border: "none", fontSize: 12, color: "#0f172a", outline: "none", padding: "3px 2px", width: "auto" }}
+              />
+              {(filterDateFrom || filterDateTo) && (
+                <button
+                  type="button"
+                  onClick={() => { setFilterDateFrom(""); setFilterDateTo(""); setCurrentPage(1); }}
+                  title="Xóa lọc ngày"
+                  style={{ border: "none", background: "#f1f5f9", color: "#475569", borderRadius: 4, padding: "2px 6px", fontSize: 11, cursor: "pointer", fontWeight: 600 }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
 
           <button
@@ -492,18 +561,55 @@ export default function SalesInvoiceScreen() {
         </div>
 
         {/* Invoices Data Table */}
-        <div className="table-card" style={{ background: "#ffffff", borderRadius: "8px", border: "1px solid var(--line)", overflow: "hidden" }}>
+        <div
+          className="table-card"
+          style={{
+            background: "#ffffff",
+            borderRadius: "10px",
+            border: "1px solid #cbd5e1",
+            boxShadow: "0 4px 16px rgba(15, 23, 42, 0.07)",
+            overflow: "hidden"
+          }}
+        >
           <div className="table-scroll" style={{ overflowX: "auto", width: "100%" }}>
             <table className="data-table compact tabular-nums" style={{ width: "100%" }}>
               <thead style={{ background: "#edf5f2", borderBottom: "1px solid #d1fae5" }}>
                 <tr>
-                  <th style={{ width: 160, whiteSpace: "nowrap" }}>Chứng từ</th>
-                  <th style={{ minWidth: 220 }}>Khách hàng / MST</th>
-                  <th style={{ width: 160, whiteSpace: "nowrap" }}>Sản phẩm</th>
-                  <th style={{ width: 140, textAlign: "right", whiteSpace: "nowrap" }}>Khối lượng &amp; Đơn giá</th>
-                  <th style={{ width: 140, textAlign: "right", whiteSpace: "nowrap" }}>Tổng tiền (VNĐ)</th>
-                  <th style={{ width: 140, textAlign: "center", whiteSpace: "nowrap" }}>Thanh toán</th>
-                  <th style={{ width: 120, textAlign: "center", whiteSpace: "nowrap" }}>Thao tác</th>
+                  <th style={{ width: 130, whiteSpace: "nowrap" }}>Chứng từ</th>
+                  <th
+                    onClick={() => {
+                      if (sortField === "voucherDate") {
+                        setSortDir(sortDir === "asc" ? "desc" : "asc");
+                      } else {
+                        setSortField("voucherDate");
+                        setSortDir("desc");
+                      }
+                    }}
+                    style={{ width: 100, whiteSpace: "nowrap", cursor: "pointer", userSelect: "none" }}
+                    title="Bấm để sắp xếp theo Ngày lập"
+                  >
+                    Ngày lập {sortField === "voucherDate" ? (sortDir === "asc" ? "↑" : "↓") : "↕"}
+                  </th>
+                  <th
+                    onClick={() => {
+                      if (sortField === "dueDate") {
+                        setSortDir(sortDir === "asc" ? "desc" : "asc");
+                      } else {
+                        setSortField("dueDate");
+                        setSortDir("asc");
+                      }
+                    }}
+                    style={{ width: 120, whiteSpace: "nowrap", cursor: "pointer", userSelect: "none" }}
+                    title="Bấm để sắp xếp theo Hạn thanh toán"
+                  >
+                    Hạn TT {sortField === "dueDate" ? (sortDir === "asc" ? "↑" : "↓") : "↕"}
+                  </th>
+                  <th style={{ minWidth: 190 }}>Khách hàng / MST</th>
+                  <th style={{ width: 120, whiteSpace: "nowrap" }}>Sản phẩm</th>
+                  <th style={{ width: 125, textAlign: "right", whiteSpace: "nowrap" }}>KL &amp; Đơn giá</th>
+                  <th style={{ width: 130, textAlign: "right", whiteSpace: "nowrap" }}>Tổng tiền (VNĐ)</th>
+                  <th style={{ width: 125, textAlign: "center", whiteSpace: "nowrap" }}>Thanh toán</th>
+                  <th style={{ width: 110, textAlign: "center", whiteSpace: "nowrap" }}>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -516,14 +622,24 @@ export default function SalesInvoiceScreen() {
                     name: inv.productName || "Sản phẩm",
                     category: "OIL",
                     badgeColor: "#0369a1",
-                    badgeBg: "#e0f2fe"
+                    badgeBg: "#e0f2fe",
+                    badgeBorder: undefined
                   };
 
+                  const isRowOverdue = inv.paymentStatus !== "PAID" && inv.isOverdue;
+
                   return (
-                    <tr key={inv.id}>
+                    <tr
+                      key={inv.id}
+                      style={
+                        isRowOverdue
+                          ? { backgroundColor: "#fef2f2" }
+                          : undefined
+                      }
+                    >
                       {/* 1. Chứng từ */}
-                      <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap" }}>
+                      <td style={isRowOverdue ? { borderLeft: "3px solid #dc2626" } : undefined}>
+                        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 3 }}>
                           <strong style={{ fontFamily: "monospace", fontSize: 13, color: "#0f172a", whiteSpace: "nowrap" }}>
                             {inv.voucherNo}
                           </strong>
@@ -545,10 +661,21 @@ export default function SalesInvoiceScreen() {
                             </span>
                           )}
                         </div>
-                        <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 3, whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 6 }}>
-                          <span>{inv.voucherDate}</span>
+                      </td>
+
+                      {/* 2. Ngày lập */}
+                      <td style={{ whiteSpace: "nowrap", fontSize: 12.5, color: "#334155", fontWeight: 500 }}>
+                        {inv.voucherDate}
+                      </td>
+
+                      {/* 3. Hạn thanh toán */}
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        <div style={{ fontSize: 12.5, color: isRowOverdue ? "#be123c" : "#334155", fontWeight: isRowOverdue ? 700 : 500 }}>
+                          {inv.dueDate || "-"}
+                        </div>
+                        <div style={{ marginTop: 2 }}>
                           {inv.paymentStatus === "PAID" ? (
-                            <span style={{ color: "#94a3b8", fontSize: 11 }}>• Hạn: {inv.dueDate || "-"}</span>
+                            <span style={{ color: "#64748b", fontSize: 10.5 }}>Đã tất toán</span>
                           ) : inv.isOverdue ? (
                             <span style={{ fontSize: 10.5, fontWeight: 700, color: "#be123c", background: "#ffe4e6", padding: "1px 5px", borderRadius: 3 }}>
                               Quá hạn {inv.overdueDays}N
@@ -579,6 +706,7 @@ export default function SalesInvoiceScreen() {
                             fontWeight: 700,
                             background: def.badgeBg,
                             color: def.badgeColor,
+                            border: def.badgeBorder ? `1px solid ${def.badgeBorder}` : "1px solid transparent",
                             display: "inline-flex",
                             alignItems: "center",
                             gap: 4,
