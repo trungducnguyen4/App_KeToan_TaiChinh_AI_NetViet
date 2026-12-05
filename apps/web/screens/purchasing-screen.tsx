@@ -83,6 +83,7 @@ export default function PurchasingScreen() {
   const [suppliersList, setSuppliersList] = useState<TraderSupplierItem[]>([]);
   const [traderMode, setTraderMode] = useState<"REGULAR" | "WALK_IN">("REGULAR");
   const [walkInPhone, setWalkInPhone] = useState("");
+  const [isMobileDevice, setIsMobileDevice] = useState(false);
 
   // Real File Upload state
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -161,6 +162,7 @@ export default function PurchasingScreen() {
   useEffect(() => {
     loadInvoices();
     loadSuppliersList();
+    setIsMobileDevice(/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent));
   }, []);
 
   // Debounced duplicate check
@@ -1290,90 +1292,87 @@ export default function PurchasingScreen() {
               <div className="form-field span-6">
                 {form.costCategory === "RAW_MATERIAL" && form.docType === "PURCHASE_SLIP" ? (
                   <>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                      <label style={{ margin: 0 }}>Thương lái cấp cơm dừa *</label>
-                      <div style={{ display: "inline-flex", background: "#f1f5f9", borderRadius: 6, padding: 2, border: "1px solid #e2e8f0" }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTraderMode("REGULAR");
-                            const firstReg = suppliersList.find((s) => s.traderType === "REGULAR");
-                            if (firstReg) {
-                              handleFormChange({
-                                supplierName: firstReg.name,
-                                supplierCode: firstReg.code,
-                                vehiclePlate: firstReg.vehiclePlate || form.vehiclePlate
-                              });
-                            }
-                          }}
-                          style={{
-                            border: "none",
-                            borderRadius: 4,
-                            padding: "2px 8px",
-                            fontSize: 11,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                            background: traderMode === "REGULAR" ? "#059669" : "transparent",
-                            color: traderMode === "REGULAR" ? "#ffffff" : "#475569"
-                          }}
-                        >
-                          Mối quen
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTraderMode("WALK_IN");
-                            handleFormChange({ supplierName: "", supplierCode: "", vehiclePlate: "" });
-                          }}
-                          style={{
-                            border: "none",
-                            borderRadius: 4,
-                            padding: "2px 8px",
-                            fontSize: 11,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                            background: traderMode === "WALK_IN" ? "#d97706" : "transparent",
-                            color: traderMode === "WALK_IN" ? "#ffffff" : "#475569"
-                          }}
-                        >
-                          Mối vãng lai
-                        </button>
-                      </div>
-                    </div>
-
-                    {traderMode === "REGULAR" ? (
-                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <select
-                          value={form.supplierName}
-                          onChange={(e) => {
-                            const selected = suppliersList.find((s) => s.name === e.target.value);
-                            handleFormChange({
-                              supplierName: e.target.value,
-                              supplierCode: selected?.code || "",
-                              vehiclePlate: selected?.vehiclePlate || form.vehiclePlate
-                            });
-                          }}
-                          style={{ flex: 1, fontWeight: 600 }}
-                        >
-                          {suppliersList.filter((s) => s.traderType === "REGULAR").length === 0 ? (
-                            <option value={form.supplierName}>{form.supplierName}</option>
-                          ) : (
-                            suppliersList
-                              .filter((s) => s.traderType === "REGULAR")
-                              .map((s) => (
-                                <option key={s.id} value={s.name}>
-                                  {s.name} {s.phone ? `(${s.phone})` : ""}
-                                </option>
-                              ))
-                          )}
-                        </select>
-                        {(() => {
-                          const activeSup = suppliersList.find((s) => s.name === form.supplierName);
-                          const zalo = normalizeZaloPhone(activeSup?.phone);
-                          if (!zalo) return null;
-                          return (
+                    <label>Thương lái cấp cơm dừa *</label>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <input
+                        type="text"
+                        required
+                        list="traders-datalist"
+                        value={form.supplierName}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const matched = suppliersList.find((s) => s.name === val);
+                          handleFormChange({
+                            supplierName: val,
+                            supplierCode: matched?.code || "",
+                            vehiclePlate: matched?.vehiclePlate || form.vehiclePlate
+                          });
+                        }}
+                        placeholder="Chọn hoặc nhập tên thương lái..."
+                        style={{ flex: 1 }}
+                      />
+                      <datalist id="traders-datalist">
+                        {suppliersList
+                          .filter((s) => s.traderType !== "VENDOR")
+                          .map((s) => (
+                            <option key={s.id} value={s.name} />
+                          ))}
+                      </datalist>
+                      {(() => {
+                        const activeSup = suppliersList.find((s) => s.name === form.supplierName);
+                        const phone = normalizeZaloPhone(activeSup?.phone);
+                        if (!phone) return null;
+                        return (
+                          <div style={{ display: "inline-flex", gap: 4, flexShrink: 0 }}>
+                            {isMobileDevice ? (
+                              <a
+                                href={`tel:${phone}`}
+                                title={`Gọi SIM ${activeSup?.phone}`}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  height: 38,
+                                  padding: "0 10px",
+                                  borderRadius: 6,
+                                  background: "#059669",
+                                  color: "#ffffff",
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  textDecoration: "none",
+                                  whiteSpace: "nowrap"
+                                }}
+                              >
+                                <AppIcon name="PhoneCall" size={13} />
+                                SIM
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                title="Gọi SIM chỉ khả dụng trên trình duyệt điện thoại"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  height: 38,
+                                  padding: "0 10px",
+                                  borderRadius: 6,
+                                  background: "#f1f5f9",
+                                  color: "#94a3b8",
+                                  border: "1px solid #e2e8f0",
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  cursor: "not-allowed",
+                                  whiteSpace: "nowrap"
+                                }}
+                              >
+                                <AppIcon name="PhoneCall" size={13} />
+                                SIM
+                              </button>
+                            )}
                             <a
-                              href={`https://zalo.me/${zalo}`}
+                              href={`https://zalo.me/${phone}`}
                               target="_blank"
                               rel="noreferrer"
                               title={`Gọi Zalo ${activeSup?.phone}`}
@@ -1382,40 +1381,23 @@ export default function PurchasingScreen() {
                                 alignItems: "center",
                                 gap: 4,
                                 height: 38,
-                                padding: "0 11px",
+                                padding: "0 10px",
                                 borderRadius: 6,
                                 background: "#0068FF",
                                 color: "#ffffff",
                                 fontSize: 12,
                                 fontWeight: 700,
-                                whiteSpace: "nowrap",
                                 textDecoration: "none",
-                                flexShrink: 0
+                                whiteSpace: "nowrap"
                               }}
                             >
-                              <AppIcon name="PhoneCall" size={13} />
+                              <AppIcon name="MessageCircle" size={13} />
                               Zalo
                             </a>
-                          );
-                        })()}
-                      </div>
-                    ) : (
-                      <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 6 }}>
-                        <input
-                          type="text"
-                          required
-                          value={form.supplierName}
-                          onChange={(e) => handleFormChange({ supplierName: e.target.value })}
-                          placeholder="Tên thương lái vãng lai..."
-                        />
-                        <input
-                          type="text"
-                          value={walkInPhone}
-                          onChange={(e) => setWalkInPhone(e.target.value)}
-                          placeholder="SĐT / Zalo (tự lưu)"
-                        />
-                      </div>
-                    )}
+                          </div>
+                        );
+                      })()}
+                    </div>
                   </>
                 ) : (
                   <>
@@ -2115,30 +2097,73 @@ export default function PurchasingScreen() {
                       Ngày lập: <strong>{detailInvoice.voucherDate}</strong> • Đối tác: <strong style={{ color: "#0f172a" }}>{detailInvoice.supplierName}</strong>
                       {(() => {
                         const sup = suppliersList.find((s) => s.name === detailInvoice.supplierName);
-                        const zalo = normalizeZaloPhone(sup?.phone);
-                        if (!zalo) return null;
+                        const phone = normalizeZaloPhone(sup?.phone);
+                        if (!phone) return null;
                         return (
-                          <a
-                            href={`https://zalo.me/${zalo}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            style={{
-                              marginLeft: 8,
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 4,
-                              padding: "2px 8px",
-                              borderRadius: 6,
-                              background: "#0068FF",
-                              color: "#ffffff",
-                              fontSize: 11,
-                              fontWeight: 700,
-                              textDecoration: "none"
-                            }}
-                          >
-                            <AppIcon name="PhoneCall" size={11} />
-                            Gọi Zalo ({sup?.phone})
-                          </a>
+                          <span style={{ display: "inline-flex", gap: 5, marginLeft: 8, verticalAlign: "middle" }}>
+                            {isMobileDevice ? (
+                              <a
+                                href={`tel:${phone}`}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 3,
+                                  padding: "2px 8px",
+                                  borderRadius: 6,
+                                  background: "#059669",
+                                  color: "#ffffff",
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  textDecoration: "none"
+                                }}
+                              >
+                                <AppIcon name="PhoneCall" size={11} />
+                                Gọi SIM
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                title="Gọi SIM chỉ khả dụng trên điện thoại"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 3,
+                                  padding: "2px 8px",
+                                  borderRadius: 6,
+                                  background: "#f1f5f9",
+                                  color: "#94a3b8",
+                                  border: "1px solid #e2e8f0",
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                  cursor: "not-allowed"
+                                }}
+                              >
+                                <AppIcon name="PhoneCall" size={11} />
+                                Gọi SIM
+                              </button>
+                            )}
+                            <a
+                              href={`https://zalo.me/${phone}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 3,
+                                padding: "2px 8px",
+                                borderRadius: 6,
+                                background: "#0068FF",
+                                color: "#ffffff",
+                                fontSize: 11,
+                                fontWeight: 700,
+                                textDecoration: "none"
+                              }}
+                            >
+                              <AppIcon name="MessageCircle" size={11} />
+                              Gọi Zalo
+                            </a>
+                          </span>
                         );
                       })()}
                     </div>

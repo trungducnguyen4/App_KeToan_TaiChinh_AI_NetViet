@@ -140,6 +140,15 @@ export class WorkitService {
       }
     });
 
+    await this.createAuditEvent(this.prisma, {
+      organizationId: context.organization.id,
+      actorUserId: context.user.id,
+      entityName: "Supplier",
+      entityId: created.id,
+      action: "SUPPLIER_CREATED",
+      afterPayload: { code: created.code, name: created.name, traderType, phone: created.phone }
+    });
+
     return {
       id: created.id,
       code: created.code,
@@ -184,6 +193,16 @@ export class WorkitService {
       }
     });
 
+    await this.createAuditEvent(this.prisma, {
+      organizationId: existing.organizationId,
+      actorUserId: null,
+      entityName: "Supplier",
+      entityId: updated.id,
+      action: "SUPPLIER_UPDATED",
+      beforePayload: { name: existing.name, phone: existing.phone, address: existing.address },
+      afterPayload: { name: updated.name, phone: updated.phone, address: updated.address }
+    });
+
     return {
       id: updated.id,
       code: updated.code,
@@ -207,6 +226,14 @@ export class WorkitService {
       );
     }
     await this.prisma.supplier.delete({ where: { id } });
+    await this.createAuditEvent(this.prisma, {
+      organizationId: existing.organizationId,
+      actorUserId: null,
+      entityName: "Supplier",
+      entityId: id,
+      action: "SUPPLIER_DELETED",
+      beforePayload: { code: existing.code, name: existing.name, phone: existing.phone }
+    });
     return { deleted: true, id };
   }
 
@@ -1813,6 +1840,26 @@ export class WorkitService {
           }
         });
       }
+
+      await this.createAuditEvent(tx, {
+        organizationId: voucher.organizationId,
+        actorUserId: voucher.createdBy,
+        entityName: "Voucher",
+        entityId: id,
+        action: "PURCHASING_INVOICE_UPDATED",
+        beforePayload: {
+          voucherNo: voucher.voucherNo,
+          supplierName: voucher.supplier_name,
+          totalAmount: Number(voucher.total_credit),
+          description: voucher.description
+        },
+        afterPayload: {
+          voucherNo: voucher.voucherNo,
+          supplierName: nextSupplier,
+          totalAmount: nextTotal,
+          description: nextDesc
+        }
+      });
     });
 
     return { updated: true, id };
@@ -1837,6 +1884,19 @@ export class WorkitService {
       });
       await tx.voucher.delete({
         where: { id }
+      });
+      await this.createAuditEvent(tx, {
+        organizationId: voucher.organizationId,
+        actorUserId: voucher.createdBy,
+        entityName: "Voucher",
+        entityId: id,
+        action: "PURCHASING_INVOICE_DELETED",
+        beforePayload: {
+          voucherNo: voucher.voucherNo,
+          supplierName: voucher.supplier_name,
+          totalAmount: Number(voucher.total_credit),
+          description: voucher.description
+        }
       });
     });
 
@@ -2169,6 +2229,20 @@ export class WorkitService {
         data: {
           matched_amount: amount,
           status: "posted"
+        }
+      });
+
+      await this.createAuditEvent(tx, {
+        organizationId: context.organization.id,
+        actorUserId: context.user.id,
+        entityName: "Voucher",
+        entityId: paymentVoucher.id,
+        action: "PURCHASING_PAYMENT_CREATED",
+        afterPayload: {
+          paymentVoucherNo: paymentVoucher.voucherNo,
+          invoiceNo: invoice.voucherNo,
+          channel: input.paymentChannel,
+          amount
         }
       });
 
@@ -2624,21 +2698,36 @@ export class WorkitService {
       orderBy: { voucherDate: "desc" }
     });
 
+    const voucherNos = vouchers.map((v) => v.voucherNo);
+    const allPayments =
+      voucherNos.length > 0
+        ? await this.prisma.voucher.findMany({
+            where: {
+              organizationId: context.organization.id,
+              reference_invoice_no: { in: voucherNos },
+              voucherType: { in: ["PT", "BC"] }
+            },
+            select: {
+              reference_invoice_no: true,
+              voucherNo: true,
+              voucherType: true,
+              total_debit: true,
+              voucherDate: true
+            }
+          })
+        : [];
+
+    const paymentsByInvoice = new Map<string, typeof allPayments>();
+    for (const p of allPayments) {
+      if (!p.reference_invoice_no) continue;
+      const list = paymentsByInvoice.get(p.reference_invoice_no) ?? [];
+      list.push(p);
+      paymentsByInvoice.set(p.reference_invoice_no, list);
+    }
+
     const results = [];
     for (const v of vouchers) {
-      const payments = await this.prisma.voucher.findMany({
-        where: {
-          organizationId: context.organization.id,
-          reference_invoice_no: v.voucherNo,
-          voucherType: { in: ["PT", "BC"] }
-        },
-        select: {
-          voucherNo: true,
-          voucherType: true,
-          total_debit: true,
-          voucherDate: true
-        }
-      });
+      const payments = paymentsByInvoice.get(v.voucherNo) ?? [];
 
       const paidAmount = payments.reduce((sum, p) => sum + Number(p.total_debit || 0), 0);
 
@@ -2997,6 +3086,20 @@ export class WorkitService {
         }
       });
 
+      await this.createAuditEvent(tx, {
+        organizationId: context.organization.id,
+        actorUserId: context.user.id,
+        entityName: "Voucher",
+        entityId: paymentVoucher.id,
+        action: "SALES_PAYMENT_RECEIVED",
+        afterPayload: {
+          paymentVoucherNo: paymentVoucher.voucherNo,
+          invoiceNo: invoice.voucherNo,
+          channel: input.paymentChannel,
+          amount: paymentAmount
+        }
+      });
+
       return paymentVoucher;
     });
   }
@@ -3248,6 +3351,15 @@ export class WorkitService {
       }
     });
 
+    await this.createAuditEvent(this.prisma, {
+      organizationId: context.organization.id,
+      actorUserId: context.user.id,
+      entityName: "FixedAsset",
+      entityId: created.id,
+      action: "FIXED_ASSET_CREATED",
+      afterPayload: { assetCode: created.asset_code, assetName: created.asset_name, originalCost: Number(created.original_cost) }
+    });
+
     return created;
   }
 
@@ -3277,6 +3389,16 @@ export class WorkitService {
         depreciation_method: input.notes !== undefined ? input.notes : existing.depreciation_method,
         updated_at: new Date()
       }
+    });
+
+    await this.createAuditEvent(this.prisma, {
+      organizationId: context.organization.id,
+      actorUserId: context.user.id,
+      entityName: "FixedAsset",
+      entityId: updated.id,
+      action: "FIXED_ASSET_UPDATED",
+      beforePayload: { assetName: existing.asset_name, originalCost: Number(existing.original_cost) },
+      afterPayload: { assetName: updated.asset_name, originalCost: Number(updated.original_cost) }
     });
 
     return updated;
@@ -3324,6 +3446,15 @@ export class WorkitService {
         createdAt: new Date(),
         updatedAt: new Date()
       }
+    });
+
+    await this.createAuditEvent(this.prisma, {
+      organizationId: context.organization.id,
+      actorUserId: context.user.id,
+      entityName: "CapitalContribution",
+      entityId: created.id,
+      action: "CAPITAL_CONTRIBUTION_CREATED",
+      afterPayload: { voucherNo: created.voucherNo, amount: Number(created.total_debit), shareholder: input.shareholderId }
     });
 
     return created;

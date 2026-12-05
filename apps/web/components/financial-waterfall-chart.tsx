@@ -32,32 +32,44 @@ export function FinancialWaterfallChart({
   const deprM = depreciation3M / 1000000;
   const netM = netProfit / 1000000;
 
-  const bars = [
+  const bars: {
+    name: string;
+    start: number;
+    end: number;
+    val: number;
+    type: "positive" | "negative" | "subtotal" | "total";
+    color: string;
+    opacity?: number;
+    pct: string;
+    tooltip?: string;
+  }[] = [
     {
       name: "Doanh thu",
       start: 0,
       end: revM,
       val: revM,
-      type: "positive" as const,
-      color: "#15936b",
+      type: "positive",
+      color: "#475569",
       pct: "100%"
     },
     {
-      name: "Chi phí OpEx",
+      name: "Giá vốn & Vận hành",
       start: revM,
       end: revM - opexM,
       val: -opexM,
-      type: "negative" as const,
-      color: "#ef4444",
-      pct: `${((totalOpex / totalRevenue) * 100).toFixed(1)}%`
+      type: "negative",
+      color: "#E11D48",
+      opacity: 0.75,
+      pct: `${((totalOpex / totalRevenue) * 100).toFixed(1)}%`,
+      tooltip: "Cơm dừa + Ép/Lọc + Điện xưởng"
     },
     {
       name: "EBITDA",
       start: 0,
       end: ebitdaM,
       val: ebitdaM,
-      type: "subtotal" as const,
-      color: "#0284c7",
+      type: "subtotal",
+      color: "#334155",
       pct: `${((ebitda / totalRevenue) * 100).toFixed(1)}%`
     },
     {
@@ -65,8 +77,8 @@ export function FinancialWaterfallChart({
       start: ebitdaM,
       end: ebitdaM - deprM,
       val: -deprM,
-      type: "negative" as const,
-      color: "#f59e0b",
+      type: "negative",
+      color: "#94A3B8",
       pct: `${((depreciation3M / totalRevenue) * 100).toFixed(1)}%`
     },
     {
@@ -74,8 +86,8 @@ export function FinancialWaterfallChart({
       start: 0,
       end: netM,
       val: netM,
-      type: "total" as const,
-      color: "#10b981",
+      type: "total",
+      color: "#059669",
       pct: `${((netProfit / totalRevenue) * 100).toFixed(1)}%`
     }
   ];
@@ -130,7 +142,7 @@ export function FinancialWaterfallChart({
               fontSize: "11.5px",
               fontWeight: subTab === "waterfall" ? 700 : 500,
               background: subTab === "waterfall" ? "#ffffff" : "transparent",
-              color: subTab === "waterfall" ? "#059669" : "#64748b",
+              color: subTab === "waterfall" ? "#0F172A" : "#64748b",
               border: "none",
               borderRadius: "6px",
               cursor: "pointer",
@@ -147,7 +159,7 @@ export function FinancialWaterfallChart({
               fontSize: "11.5px",
               fontWeight: subTab === "cvp" ? 700 : 500,
               background: subTab === "cvp" ? "#ffffff" : "transparent",
-              color: subTab === "cvp" ? "#d97706" : "#64748b",
+              color: subTab === "cvp" ? "#0F172A" : "#64748b",
               border: "none",
               borderRadius: "6px",
               cursor: "pointer",
@@ -161,7 +173,7 @@ export function FinancialWaterfallChart({
 
       {subTab === "waterfall" ? (
         <div style={{ position: "relative", width: "100%", overflowX: "auto" }}>
-          <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: "100%", height: "auto", minWidth: "380px" }}>
+          <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: "100%", height: "auto", minWidth: 0, display: "block" }}>
             {/* Grid horizontal */}
             {[0, 2000, 4000, 6000].map((gVal) => {
               const y = getY(gVal);
@@ -194,6 +206,8 @@ export function FinancialWaterfallChart({
               const topY = getY(Math.max(bar.start, bar.end));
               const botY = getY(Math.min(bar.start, bar.end));
               const h = Math.max(3, botY - topY);
+              const pctNum = (Math.abs(bar.val) / Math.max(revM, 1)) * 100;
+              const isSmallBar = h < 28 || pctNum < 5;
 
               // Connector line to next bar
               const nextBar = bars[idx + 1];
@@ -202,6 +216,7 @@ export function FinancialWaterfallChart({
 
               return (
                 <g key={bar.name}>
+                  {bar.tooltip && <title>{bar.tooltip}</title>}
                   {/* Connector */}
                   {nextX && (
                     <line
@@ -223,29 +238,31 @@ export function FinancialWaterfallChart({
                     height={h}
                     rx="4"
                     fill={bar.color}
-                    opacity="0.92"
+                    opacity={bar.opacity ?? 0.92}
                   />
 
                   {/* Value on top of bar */}
                   <text
                     x={x + colW / 2}
-                    y={topY - 6}
+                    y={isSmallBar ? topY - 17 : topY - 6}
                     textAnchor="middle"
                     fontSize="10"
                     fontWeight="700"
                     fill={bar.color}
+                    style={{ fontVariantNumeric: "tabular-nums" }}
                   >
                     {bar.val > 0 ? `+${bar.val.toFixed(0)}` : bar.val.toFixed(0)}
                   </text>
 
-                  {/* Percentage badge inside or under */}
+                  {/* Percentage badge inside bar (if tall enough) or outside above bar */}
                   <text
                     x={x + colW / 2}
-                    y={topY + Math.min(16, h / 2 + 4)}
+                    y={isSmallBar ? topY - 5 : topY + Math.min(16, h / 2 + 4)}
                     textAnchor="middle"
                     fontSize="9"
                     fontWeight="600"
-                    fill="#ffffff"
+                    fill={isSmallBar ? "#475569" : "#ffffff"}
+                    style={{ fontVariantNumeric: "tabular-nums" }}
                   >
                     {bar.pct}
                   </text>
@@ -255,7 +272,7 @@ export function FinancialWaterfallChart({
                     x={x + colW / 2}
                     y={svgH - padB + 16}
                     textAnchor="middle"
-                    fontSize="9.5"
+                    fontSize="9"
                     fill="#334155"
                     fontWeight="600"
                   >
@@ -275,12 +292,13 @@ export function FinancialWaterfallChart({
               fontSize: "11px",
               paddingTop: 8,
               borderTop: "1px solid #f1f5f9",
-              color: "var(--muted)"
+              color: "var(--muted)",
+              fontVariantNumeric: "tabular-nums"
             }}
           >
-            <span>Biên EBITDA: <strong style={{ color: "#0284c7" }}>{((ebitda / totalRevenue) * 100).toFixed(1)}%</strong></span>
+            <span>Biên EBITDA: <strong style={{ color: "#334155" }}>{((ebitda / totalRevenue) * 100).toFixed(1)}%</strong></span>
             <span>Biên Lãi ròng: <strong style={{ color: "#059669" }}>{((netProfit / totalRevenue) * 100).toFixed(1)}%</strong></span>
-            <span>Tỷ lệ Chi phí OpEx: <strong style={{ color: "#ef4444" }}>{((totalOpex / totalRevenue) * 100).toFixed(1)}%</strong></span>
+            <span>Giá vốn &amp; Vận hành: <strong style={{ color: "#E11D48" }}>{((totalOpex / totalRevenue) * 100).toFixed(1)}%</strong></span>
           </div>
         </div>
       ) : (

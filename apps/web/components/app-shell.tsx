@@ -1,12 +1,72 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/router";
 import { workitModules } from "@domain/index";
+import { supabase } from "../lib/supabase";
 import { AppIcon } from "./icons";
 
 export function AppShell({ children, activeModule = "accounting" }: { children: React.ReactNode; activeModule?: string }) {
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setSidebarCollapsed(localStorage.getItem("daudua_sidebar_collapsed") === "1");
+    }
+  }, []);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        localStorage.setItem("daudua_sidebar_collapsed", next ? "1" : "0");
+      }
+      return next;
+    });
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    router.replace("/login");
+  };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarCollapsed ? "is-sidebar-collapsed" : ""}`}>
+      <style>{`
+        .desktop-sidebar-toggle {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 32px;
+          height: 32px;
+          border-radius: 7px;
+          border: 1px solid #e2e8f0;
+          background: #ffffff;
+          color: #334155;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        .desktop-sidebar-toggle:hover {
+          background: #f1f5f9;
+        }
+        @media (max-width: 900px) {
+          .desktop-sidebar-toggle {
+            display: none;
+          }
+        }
+        @media (min-width: 901px) {
+          .app-shell.is-sidebar-collapsed {
+            grid-template-columns: 0 1fr !important;
+          }
+          .app-shell.is-sidebar-collapsed .sidebar {
+            width: 0 !important;
+            min-width: 0 !important;
+            padding: 0 !important;
+            overflow: hidden !important;
+            border: none !important;
+          }
+        }
+      `}</style>
       {/* Mobile Backdrop */}
       <div
         className={`sidebar-backdrop ${mobileMenuOpen ? "is-open" : ""}`}
@@ -102,18 +162,29 @@ export function AppShell({ children, activeModule = "accounting" }: { children: 
             >
               <AppIcon name="Menu" size={20} />
             </button>
+            <button
+              type="button"
+              className="desktop-sidebar-toggle"
+              onClick={toggleSidebar}
+              title={sidebarCollapsed ? "Mở thanh điều hướng" : "Thu gọn thanh điều hướng"}
+              aria-label={sidebarCollapsed ? "Mở thanh điều hướng" : "Thu gọn thanh điều hướng"}
+            >
+              <AppIcon name="Menu" size={17} />
+            </button>
             <h1>Hệ thống Quản lý Thu mua & Ép lọc Dầu dừa thô</h1>
           </div>
           <div className="topbar-actions">
             <span className="avatar" title="Quản trị Xưởng (admin1)">AD</span>
-            <a
-              href="/login"
+            <button
+              type="button"
+              onClick={handleLogout}
               title="Đăng xuất khỏi hệ thống"
               className="btn-logout"
+              style={{ cursor: "pointer" }}
             >
               <AppIcon name="LogOut" size={13} />
               Đăng xuất
-            </a>
+            </button>
           </div>
         </header>
         {children}

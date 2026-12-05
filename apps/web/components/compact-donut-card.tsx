@@ -31,10 +31,10 @@ export const CompactDonutCard: React.FC<CompactDonutCardProps> = ({
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   const safeTotal = totalAmount > 0 ? totalAmount : 1;
-  const size = 68;
+  const size = 44;
   const center = size / 2;
-  const radius = 28;
-  const innerRadius = 18;
+  const radius = 19;
+  const innerRadius = 11;
 
   const getCoordinates = (percent: number) => {
     const angle = percent * 2 * Math.PI - Math.PI / 2;
@@ -79,26 +79,26 @@ export const CompactDonutCard: React.FC<CompactDonutCardProps> = ({
     <div
       className="kpi-card-compact"
       style={{
-        borderLeft: `4px solid ${themeColor}`,
-        padding: "10px 14px",
+        borderLeft: `3px solid ${themeColor}`,
+        padding: "6px 10px",
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
-        minHeight: "84px"
+        minHeight: "62px"
       }}
     >
       {/* Top Header: Label & Total */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-        <span className="kpi-label" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={title}>
+        <span className="kpi-label" style={{ fontSize: "10.5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={title}>
           {title}
         </span>
-        <span className="kpi-value text-right" style={{ color: themeColor, fontSize: "17px", marginLeft: 8 }}>
+        <span className="kpi-value text-right" style={{ color: themeColor, fontSize: "14.5px", marginLeft: 8 }}>
           {(totalAmount / 1000000).toFixed(1)} Tr
         </span>
       </div>
 
       {/* Middle Body: Donut Chart + Legend */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 2 }}>
         {/* SVG Mini Donut */}
         <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
           <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>

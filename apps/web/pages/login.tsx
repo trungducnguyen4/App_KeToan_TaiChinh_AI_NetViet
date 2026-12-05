@@ -2,6 +2,7 @@ import { useState } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { AppIcon } from "../components/icons";
+import { supabase } from "../lib/supabase";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,24 +17,18 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
-      const res = await fetch("http://localhost:4000/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password })
+      const normalized = username.trim();
+      const email = normalized.includes("@") ? normalized : `${normalized}@daudua.local`;
+
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
+        email,
+        password
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || "Tên đăng nhập hoặc mật khẩu không chính xác.");
+      if (authError || !data.session) {
+        throw new Error(authError?.message || "Tên đăng nhập hoặc mật khẩu không chính xác.");
       }
 
-      // Store in localStorage
-      if (typeof window !== "undefined") {
-        localStorage.setItem("workit_user", JSON.stringify(data.user));
-        localStorage.setItem("workit_token", data.token);
-      }
-
-      // Navigate to dashboard
       router.push("/dashboard");
     } catch (err: any) {
       setError(err.message || "Đăng nhập thất bại. Vui lòng thử lại.");
