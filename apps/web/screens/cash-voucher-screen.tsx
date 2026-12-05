@@ -36,7 +36,7 @@ type VoucherListFilterState = {
 
 export default function CashVoucherScreen({ voucherType }: { voucherType: CashVoucherType }) {
   const screen = cashVoucherScreens.find((item) => item.voucherType === voucherType) ?? cashVoucherScreens[0];
-  const [vouchers, setVouchers] = useState<VoucherRecord[]>(cashVouchers.filter((item) => item.voucherType === voucherType));
+  const [vouchers, setVouchers] = useState<VoucherRecord[]>([]);
   const [form, setForm] = useState<VoucherFormState>(() => buildInitialForm(voucherType));
   const [filters, setFilters] = useState<VoucherListFilterState>(buildInitialFilters());
   const [editingVoucherId, setEditingVoucherId] = useState<string | null>(null);
@@ -480,8 +480,8 @@ function buildInitialForm(voucherType: CashVoucherType): VoucherFormState {
 
 function buildInitialFilters(): VoucherListFilterState {
   return {
-    fromDate: "2026-07-01",
-    toDate: "2026-07-31",
+    fromDate: "",
+    toDate: "",
     query: ""
   };
 }

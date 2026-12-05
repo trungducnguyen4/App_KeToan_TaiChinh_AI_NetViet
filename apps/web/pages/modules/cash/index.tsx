@@ -1,1 +1,1 @@
-export { default } from "../../../screens/cash-dashboard-screen";
+export { default } from "../../../screens/cash-hub-screen";

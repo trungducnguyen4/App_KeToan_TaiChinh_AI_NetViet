@@ -80,6 +80,15 @@ export interface VoucherRecord {
   referenceInvoiceNo?: string;
   counterpartyCode?: string;
   counterpartyName?: string;
+  taxCode?: string;
+  invoiceSeries?: string;
+  sourceModule?: "PURCHASING" | "SALES" | "STANDALONE";
+  sourceDocType?: "VAT_INVOICE" | "PURCHASE_SLIP" | "SALES_RECEIPT" | null;
+  sourceVoucherId?: string;
+  sourceVoucherType?: string;
+  invoiceTotalAmount?: number;
+  invoiceDate?: string;
+  taxComplianceStatus?: "COMPLIANT_NON_CASH" | "WARNING_CASH_ON_VAT" | "VALID_SLIP_PAYMENT" | "STANDALONE";
   content: string;
   amount: number;
   status: VoucherStatus;
