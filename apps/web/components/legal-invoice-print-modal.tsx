@@ -238,7 +238,7 @@ export function LegalInvoicePrintModal({
               {/* HÓA ĐƠN GIÁ TRỊ GIA TĂNG (NĐ 70/2025/NĐ-CP & TT 32/2025/TT-BTC) */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr 1fr", alignItems: "start", borderBottom: "2px solid #0f766e", paddingBottom: 12, marginBottom: 14 }}>
                 <div style={{ fontSize: 12, color: "#475569" }}>
-                  <div style={{ fontWeight: 800, color: "#0f766e", fontSize: 14 }}>DẦU DỪA NETVIET</div>
+                  <div style={{ fontWeight: 800, color: "#0f766e", fontSize: 14 }}>XƯỞNG DẦU DỪA</div>
                   <div>Hệ thống Kế toán ERP</div>
                 </div>
                 <div style={{ textAlign: "center" }}>
