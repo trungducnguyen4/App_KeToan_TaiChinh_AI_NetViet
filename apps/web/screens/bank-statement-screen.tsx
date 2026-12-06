@@ -3,6 +3,7 @@ import { bankStatementScreen, bankStatements } from "@domain/index";
 import type { BankStatementRecord } from "@domain/types";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { fetchApi, postApi } from "../lib/api";
 
 const currency = new Intl.NumberFormat("vi-VN", {
@@ -112,8 +113,10 @@ export default function BankStatementScreen() {
         <section className="hero-panel">
           <div>
             <div className="eyebrow">Sao Kê • Sổ Quỹ &amp; Ngân Hàng</div>
-            <h2 className="hero-title">{bankStatementScreen.title}</h2>
-            <p className="hero-copy">{bankStatementScreen.description}</p>
+            <h2 className="hero-title" style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 0 }}>
+              <span>{bankStatementScreen.title}</span>
+              <HelpTooltip align="left" size={18} text={bankStatementScreen.description} />
+            </h2>
           </div>
           <div className="sync-panel">
             <strong>{statements.length} đợt sao kê</strong>

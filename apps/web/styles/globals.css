@@ -368,8 +368,8 @@ select {
 
 .kpi-card {
   position: relative;
-  overflow: hidden;
-  min-height: 144px;
+  overflow: visible;
+  min-height: 110px;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -1199,3 +1199,170 @@ select {
   }
 }
 
+
+/* =========================================================
+   Global Business Help Tooltip (?)
+   ========================================================= */
+.help-tip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 6px;
+  outline: none;
+  cursor: help;
+}
+
+.help-tip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  transition: color 0.15s ease, transform 0.15s ease;
+  line-height: 1;
+}
+
+.help-tip-trigger.is-light {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.help-tip-trigger.is-active,
+.help-tip-wrap:hover .help-tip-trigger,
+.help-tip-wrap:focus .help-tip-trigger,
+.help-tip-wrap:focus-within .help-tip-trigger {
+  color: #0f766e;
+  transform: scale(1.08);
+}
+
+.help-tip-portal-bubble {
+  display: block;
+  width: max-content;
+  max-width: 300px;
+  padding: 10px 13px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-transform: none;
+  letter-spacing: normal;
+  text-align: left;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.32);
+  pointer-events: none;
+  white-space: normal;
+}
+
+.help-tip-wrap:hover .help-tip-trigger.is-light,
+.help-tip-wrap:focus .help-tip-trigger.is-light {
+  color: #ffffff;
+}
+
+.help-tip-bubble {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  width: max-content;
+  max-width: 300px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-transform: none;
+  letter-spacing: normal;
+  text-align: left;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.28);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+  z-index: 999;
+  white-space: normal;
+}
+
+.help-tip-bubble::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: #0f172a;
+}
+
+.help-tip-align-left .help-tip-bubble {
+  left: 0;
+  transform: translateX(0) translateY(4px);
+}
+
+.help-tip-align-left .help-tip-bubble::after {
+  left: 10px;
+  transform: none;
+}
+
+.help-tip-align-right .help-tip-bubble {
+  left: auto;
+  right: 0;
+  transform: translateX(0) translateY(4px);
+}
+
+.help-tip-align-right .help-tip-bubble::after {
+  left: auto;
+  right: 10px;
+  transform: none;
+}
+
+.help-tip-wrap:hover .help-tip-bubble,
+.help-tip-wrap:focus .help-tip-bubble,
+.help-tip-wrap:focus-within .help-tip-bubble {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.help-tip-align-left:hover .help-tip-bubble,
+.help-tip-align-left:focus .help-tip-bubble,
+.help-tip-align-right:hover .help-tip-bubble,
+.help-tip-align-right:focus .help-tip-bubble {
+  transform: translateX(0) translateY(0);
+}
+
+.help-tip-title {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #34d399;
+  margin-bottom: 3px;
+}
+
+.help-tip-text {
+  display: block;
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .legal-print-backdrop,
+  .legal-print-sheet,
+  .legal-print-sheet * {
+    visibility: visible !important;
+  }
+  .legal-print-backdrop {
+    position: static !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+  .legal-print-sheet {
+    box-shadow: none !important;
+    max-width: 100% !important;
+    border-radius: 0 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

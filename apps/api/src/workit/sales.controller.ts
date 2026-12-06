@@ -26,6 +26,26 @@ class CreateSalesInvoiceDto implements CreateSalesInvoiceInput {
 
   @IsOptional()
   @IsString()
+  counterpartyAddress?: string;
+
+  @IsOptional()
+  @IsString()
+  counterpartyIdNo?: string;
+
+  @IsOptional()
+  @IsString()
+  paymentMethodLabel?: string;
+
+  @IsOptional()
+  @IsString()
+  taxAuthorityCode?: string;
+
+  @IsOptional()
+  @IsString()
+  vatRateLabel?: string;
+
+  @IsOptional()
+  @IsString()
   invoiceSeries?: string;
 
   @IsOptional()

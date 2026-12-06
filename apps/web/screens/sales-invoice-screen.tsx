@@ -1,10 +1,13 @@
 ﻿import React, { useEffect, useState } from "react";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { fetchApi, postApi } from "../lib/api";
 import { Pagination } from "../components/pagination";
 import { PeriodFilter, PeriodFilterValue, filterByPeriod } from "../components/period-filter";
 import { CompactDonutCard } from "../components/compact-donut-card";
+import { LegalInvoicePrintModal, type LegalPrintDocumentData } from "../components/legal-invoice-print-modal";
+import { numberToVietnameseWords } from "../lib/vn-money-words";
 
 export type SalesProductType =
   | "CRUDE_OIL"
@@ -26,6 +29,12 @@ type SalesInvoiceItem = {
   customerName: string;
   taxCode?: string;
   invoiceSeries?: string;
+  invoiceTemplate?: string;
+  counterpartyAddress?: string;
+  counterpartyIdNo?: string;
+  paymentMethodLabel?: string;
+  taxAuthorityCode?: string;
+  vatRateLabel?: string;
   docType: "VAT_INVOICE" | "SALES_RECEIPT";
   productType: SalesProductType;
   productName: string;
@@ -84,9 +93,16 @@ export default function SalesInvoiceScreen() {
   const [docType, setDocType] = useState<"VAT_INVOICE" | "SALES_RECEIPT">("VAT_INVOICE");
   const [voucherNo, setVoucherNo] = useState("");
   const [voucherDate, setVoucherDate] = useState(new Date().toISOString().slice(0, 10));
-  const [invoiceSeries, setInvoiceSeries] = useState("1C26TNV");
+  const [invoiceTemplate, setInvoiceTemplate] = useState("1");
+  const [invoiceSeries, setInvoiceSeries] = useState("C26TNV");
   const [customerName, setCustomerName] = useState("");
   const [taxCode, setTaxCode] = useState("");
+  const [counterpartyAddress, setCounterpartyAddress] = useState("");
+  const [counterpartyIdNo, setCounterpartyIdNo] = useState("");
+  const [paymentMethodLabel, setPaymentMethodLabel] = useState("CK");
+  const [taxAuthorityCode, setTaxAuthorityCode] = useState("");
+  const [vatRateLabel, setVatRateLabel] = useState("8%");
+  const [printDoc, setPrintDoc] = useState<LegalPrintDocumentData | null>(null);
   const [taxLookupLoading, setTaxLookupLoading] = useState(false);
   const [taxLookupError, setTaxLookupError] = useState<string | null>(null);
   const [taxLookupSuccess, setTaxLookupSuccess] = useState<string | null>(null);
@@ -161,6 +177,7 @@ export default function SalesInvoiceScreen() {
       const data = await res.json();
       if (data && data.name) {
         setCustomerName(data.name);
+        if (data.address) setCounterpartyAddress(data.address);
         setTaxLookupSuccess(`Đã nhận diện: ${data.name}${data.address ? " - " + data.address : ""}`);
         if (data.taxCode) {
           setTaxCode(data.taxCode);
@@ -207,6 +224,12 @@ export default function SalesInvoiceScreen() {
         paymentTermDays: creditDays,
         customerName,
         taxCode: taxCode || undefined,
+        counterpartyAddress: counterpartyAddress || undefined,
+        counterpartyIdNo: counterpartyIdNo || undefined,
+        paymentMethodLabel,
+        taxAuthorityCode: docType === "VAT_INVOICE" ? (taxAuthorityCode || undefined) : undefined,
+        vatRateLabel: docType === "VAT_INVOICE" ? vatRateLabel : "KCT",
+        invoiceTemplate: docType === "VAT_INVOICE" ? invoiceTemplate : "2",
         invoiceSeries: docType === "VAT_INVOICE" ? invoiceSeries : undefined,
         productType,
         quantity,
@@ -223,6 +246,9 @@ export default function SalesInvoiceScreen() {
       // Reset form for next entry while keeping inline form open
       setCustomerName("");
       setTaxCode("");
+      setCounterpartyAddress("");
+      setCounterpartyIdNo("");
+      setTaxAuthorityCode("");
       setTaxLookupSuccess(null);
       setTaxLookupError(null);
       setDescription("");
@@ -375,18 +401,29 @@ export default function SalesInvoiceScreen() {
         {/* KPI Grid (Đồng bộ 100% với chuẩn purchasing-screen) */}
         <div className="kpi-grid" style={{ marginTop: 14, marginBottom: 20 }}>
           <article className="kpi-card">
-            <div className="kpi-label">Tổng doanh thu xuất bán</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Tổng doanh thu xuất bán
+              <HelpTooltip
+                align="left"
+                text="Tổng giá trị hóa đơn GTGT đầu ra (HDB) và bảng kê bán lẻ dầu dừa, cám dừa đã lập trong kỳ báo cáo."
+              />
+            </div>
             <div className="kpi-value tabular-nums" style={{ color: "#15936b" }}>
               {`${Math.round(totalRevenue).toLocaleString("vi-VN")} ₫`}
             </div>
-            <div className="kpi-delta">Toàn bộ {totalInvoicesCount} hóa đơn kỳ này</div>
+            <div className="kpi-delta">{totalInvoicesCount} hóa đơn trong kỳ</div>
           </article>
           <article className="kpi-card">
-            <div className="kpi-label">Sản lượng Dầu &amp; Cám xuất</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Sản lượng Dầu &amp; Cám xuất
+              <HelpTooltip
+                text="Khối lượng dầu dừa thành phẩm (thô & lọc) và phụ phẩm cám dừa đã xuất bán ra thị trường trong kỳ."
+              />
+            </div>
             <div className="kpi-value tabular-nums" style={{ color: "#0f7bbf" }}>
               {(oilQuantity / 1000).toFixed(2)} Tấn
             </div>
-            <div className="kpi-delta">Dầu dừa (+ {(mealQuantity / 1000).toFixed(1)} tấn cám thành phẩm)</div>
+            <div className="kpi-delta">Dầu dừa (+ {(mealQuantity / 1000).toFixed(1)} tấn cám)</div>
           </article>
           <article
             className="kpi-card"
@@ -399,22 +436,33 @@ export default function SalesInvoiceScreen() {
             style={overdueInvoices.length > 0 ? { cursor: "pointer" } : undefined}
             title={overdueInvoices.length > 0 ? "Bấm để lọc hóa đơn quá hạn" : undefined}
           >
-            <div className="kpi-label">Công nợ chưa thu</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Công nợ chưa thu
+              <HelpTooltip
+                text="Số dư công nợ phải thu khách hàng (TK 131) chưa tất toán; bấm vào thẻ khi có nợ quá hạn để lọc nhanh."
+              />
+            </div>
             <div className="kpi-value tabular-nums" style={{ color: "#dc2626" }}>
               {`${Math.round(unpaidTotal).toLocaleString("vi-VN")} ₫`}
             </div>
             <div className="kpi-delta">
               {overdueInvoices.length > 0
                 ? `Quá hạn ${(overdueTotal / 1000000).toFixed(1)} Tr (${unpaidCount} HĐ còn nợ)`
-                : `${unpaidCount} hóa đơn chờ thanh toán`}
+                : `${unpaidCount} hóa đơn chờ thu`}
             </div>
           </article>
           <article className="kpi-card">
-            <div className="kpi-label">Đã thanh toán</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Đã thanh toán
+              <HelpTooltip
+                align="right"
+                text="Tổng số tiền đã thu về từ khách hàng qua Phiếu thu tiền mặt (PT) hoặc Báo có Ngân hàng (BC) gắn theo hóa đơn."
+              />
+            </div>
             <div className="kpi-value tabular-nums" style={{ color: "#16a34a" }}>
               {`${Math.round(totalCollected).toLocaleString("vi-VN")} ₫`}
             </div>
-            <div className="kpi-delta">Đã sinh phiếu thu / báo có ({collectionRate}%)</div>
+            <div className="kpi-delta">Tỷ lệ thu hồi: {collectionRate}%</div>
           </article>
         </div>
 
@@ -486,7 +534,7 @@ export default function SalesInvoiceScreen() {
                     required
                     value={voucherNo}
                     onChange={(e) => setVoucherNo(e.target.value)}
-                    placeholder={docType === "VAT_INVOICE" ? "HDB-2026-051" : "BK-2026-055"}
+                    placeholder={docType === "VAT_INVOICE" ? "00000051 (tối đa 8 chữ số)" : "BK-2026-055"}
                   />
                 </div>
 
@@ -560,14 +608,28 @@ export default function SalesInvoiceScreen() {
                 </div>
 
                 <div className="form-field span-3">
-                  <label>Ký hiệu hóa đơn</label>
-                  <input
-                    type="text"
-                    value={invoiceSeries}
-                    disabled={docType !== "VAT_INVOICE"}
-                    onChange={(e) => setInvoiceSeries(e.target.value)}
-                    style={docType !== "VAT_INVOICE" ? { background: "#f8fafc", color: "#94a3b8" } : undefined}
-                  />
+                  <label style={{ display: "flex", alignItems: "center" }}>
+                    Mẫu số &amp; Ký hiệu (TT 32/2025)
+                    <HelpTooltip text="Mẫu số 1 chữ số (1 = HĐ GTGT, 2 = HĐ Bán hàng) + Ký hiệu 6 ký tự chuẩn (C = có mã CQT, K = không mã, 26 = năm 2026)." />
+                  </label>
+                  <div style={{ display: "grid", gridTemplateColumns: "64px 1fr", gap: 6 }}>
+                    <select
+                      value={docType === "VAT_INVOICE" ? invoiceTemplate : "2"}
+                      disabled={docType !== "VAT_INVOICE"}
+                      onChange={(e) => setInvoiceTemplate(e.target.value)}
+                    >
+                      <option value="1">1</option>
+                      <option value="2">2</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={invoiceSeries}
+                      disabled={docType !== "VAT_INVOICE"}
+                      onChange={(e) => setInvoiceSeries(e.target.value.toUpperCase())}
+                      placeholder="C26TNV"
+                      style={docType !== "VAT_INVOICE" ? { background: "#f8fafc", color: "#94a3b8" } : undefined}
+                    />
+                  </div>
                 </div>
 
                 <div className="form-field span-3">
@@ -605,6 +667,39 @@ export default function SalesInvoiceScreen() {
                       setCreditDays(Math.max(0, diff));
                     }}
                   />
+                </div>
+
+                {/* Hàng 2.5: Thông tin pháp lý Người mua (NĐ 70/2025/NĐ-CP) */}
+                <div className="form-field span-6">
+                  <label>Địa chỉ Người mua / Doanh nghiệp *</label>
+                  <input
+                    type="text"
+                    placeholder="Tự điền khi tra cứu MST hoặc nhập địa chỉ khách hàng..."
+                    value={counterpartyAddress}
+                    onChange={(e) => setCounterpartyAddress(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-field span-3">
+                  <label style={{ display: "flex", alignItems: "center" }}>
+                    CCCD / Định danh cá nhân
+                    <HelpTooltip text="Điểm mới Khoản 5 Điều 10 NĐ 70/2025/NĐ-CP (hiệu lực 01/06/2025): Bổ sung Số định danh cá nhân (CCCD 12 số) khi người mua là cá nhân không có MST." />
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="12 chữ số (nếu khách cá nhân)"
+                    value={counterpartyIdNo}
+                    onChange={(e) => setCounterpartyIdNo(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-field span-3">
+                  <label>Hình thức thanh toán *</label>
+                  <select value={paymentMethodLabel} onChange={(e) => setPaymentMethodLabel(e.target.value)}>
+                    <option value="CK">CK (Chuyển khoản)</option>
+                    <option value="TM">TM (Tiền mặt)</option>
+                    <option value="TM/CK">TM/CK (Tiền mặt / Chuyển khoản)</option>
+                  </select>
                 </div>
 
                 {/* Hàng 3: Sản phẩm (3) | Khối lượng xuất (3) | Đơn giá bán (3) | Thuế VAT (3) */}
@@ -651,13 +746,19 @@ export default function SalesInvoiceScreen() {
                 <div className="form-field span-3">
                   <label>Thuế suất VAT (%)</label>
                   <select
-                    value={vatRate}
+                    value={vatRateLabel}
                     disabled={docType !== "VAT_INVOICE"}
-                    onChange={(e) => setVatRate(Number(e.target.value))}
+                    onChange={(e) => {
+                      const lbl = e.target.value;
+                      setVatRateLabel(lbl);
+                      setVatRate(lbl === "KCT" ? 0 : Number(lbl.replace("%", "")) || 0);
+                    }}
                   >
-                    <option value={0}>0% (Không chịu thuế)</option>
-                    <option value={8}>8% (Giảm thuế)</option>
-                    <option value={10}>10%</option>
+                    <option value="KCT">KCT (Không chịu thuế)</option>
+                    <option value="0%">0%</option>
+                    <option value="5%">5%</option>
+                    <option value="8%">8% (Giảm thuế)</option>
+                    <option value="10%">10%</option>
                   </select>
                 </div>
 
@@ -685,7 +786,9 @@ export default function SalesInvoiceScreen() {
                 </div>
 
                 <div className="form-field span-6">
-                  <label>TỔNG TIỀN THANH TOÁN (VNĐ) *</label>
+                  <label>
+                    TỔNG TIỀN THANH TOÁN (VNĐ) * — <span style={{ fontWeight: 500, fontStyle: "italic", fontSize: 12, color: "#047857" }}>{numberToVietnameseWords(totalAmount)}</span>
+                  </label>
                   <input
                     type="text"
                     readOnly
@@ -1065,6 +1168,39 @@ export default function SalesInvoiceScreen() {
 
                       {/* 7. Thao tác */}
                       <td style={{ textAlign: "center" }}>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <button
+                            type="button"
+                            className="button"
+                            title="Xem & In hóa đơn chuẩn NĐ 70/2025 (A4)"
+                            onClick={() =>
+                              setPrintDoc({
+                                mode: inv.docType === "VAT_INVOICE" ? "VAT_INVOICE_OUT" : "SALES_RECEIPT",
+                                voucherNo: inv.voucherNo,
+                                voucherDate: inv.voucherDate,
+                                invoiceTemplate: inv.invoiceTemplate || (inv.docType === "VAT_INVOICE" ? "1" : "2"),
+                                invoiceSeries: inv.invoiceSeries || "C26TNV",
+                                taxAuthorityCode: inv.taxAuthorityCode,
+                                paymentMethodLabel: inv.paymentMethodLabel || "CK",
+                                counterpartyName: inv.customerName,
+                                counterpartyTaxCode: inv.taxCode,
+                                counterpartyIdNo: inv.counterpartyIdNo,
+                                counterpartyAddress: inv.counterpartyAddress,
+                                itemName: def.name,
+                                unit: inv.unit || "kg",
+                                quantity: inv.quantity,
+                                unitPrice: inv.unitPrice,
+                                subtotal: inv.subtotal,
+                                vatRateLabel: inv.vatRateLabel || (inv.vatRate ? `${inv.vatRate}%` : "KCT"),
+                                vatAmount: inv.vatAmount || 0,
+                                totalAmount: inv.totalAmount,
+                                description: inv.description
+                              })
+                            }
+                            style={{ padding: "4px 6px", fontSize: 11, display: "inline-flex", alignItems: "center" }}
+                          >
+                            <AppIcon name="Printer" size={12} />
+                          </button>
                         {inv.paymentStatus !== "PAID" ? (
                           <button
                             type="button"
@@ -1110,6 +1246,7 @@ export default function SalesInvoiceScreen() {
                             {inv.paymentVouchers?.[0]?.voucherNo || "Chi tiết"}
                           </button>
                         )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1447,6 +1584,7 @@ export default function SalesInvoiceScreen() {
           </div>
         )}
       </div>
+      <LegalInvoicePrintModal data={printDoc} onClose={() => setPrintDoc(null)} />
     </AppShell>
   );
 }

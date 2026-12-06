@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { CashVoucherType, VoucherRecord } from "@domain/types";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { PeriodFilter, PeriodFilterValue, filterByPeriod } from "../components/period-filter";
 import { API_BASE_URL, fetchApi, postApi } from "../lib/api";
 import { supabase } from "../lib/supabase";
@@ -393,7 +394,13 @@ export default function CashHubScreen() {
         {/* 4 Canonical KPI Cards */}
         <div className="kpi-grid" style={{ marginTop: 14 }}>
           <article className="kpi-card">
-            <div className="kpi-label">Số dư Quỹ tiền mặt</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Số dư Quỹ tiền mặt
+              <HelpTooltip
+                align="left"
+                text="Tồn quỹ tiền mặt thực tế tại xưởng = Tổng Phiếu thu (PT) + Góp vốn tiền mặt (GOP_VON) − Tổng Phiếu chi (PC)."
+              />
+            </div>
             <div
               className="kpi-value"
               style={{
@@ -409,7 +416,12 @@ export default function CashHubScreen() {
           </article>
 
           <article className="kpi-card">
-            <div className="kpi-label">Số dư Tiền gửi Ngân hàng</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Số dư Tiền gửi Ngân hàng
+              <HelpTooltip
+                text="Số dư tài khoản ngân hàng = Tổng Báo có (BC) + Góp vốn chuyển khoản (BC_VON) − Tổng Báo nợ/UNC (BN)."
+              />
+            </div>
             <div className="kpi-value" style={{ color: "#0f7bbf", fontVariantNumeric: "tabular-nums" }}>
               {currency.format(dashboard?.rawBankBalance ?? 0)}
             </div>
@@ -419,7 +431,12 @@ export default function CashHubScreen() {
           </article>
 
           <article className="kpi-card">
-            <div className="kpi-label">Tuân thủ Thuế GTGT Đầu vào (HDM)</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Tuân thủ Thuế GTGT Đầu vào (HDM)
+              <HelpTooltip
+                text="Theo Luật Thuế GTGT, hóa đơn đầu vào có VAT (HDM) cần chứng từ thanh toán không dùng tiền mặt (Báo nợ/UNC ngân hàng) để đủ điều kiện khấu trừ thuế GTGT và tính chi phí được trừ TNDN."
+              />
+            </div>
             <div
               className="kpi-value"
               style={{
@@ -437,7 +454,13 @@ export default function CashHubScreen() {
           </article>
 
           <article className="kpi-card">
-            <div className="kpi-label">Hóa đơn chờ thanh toán</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Hóa đơn chờ thanh toán
+              <HelpTooltip
+                align="right"
+                text="Tổng số Hóa đơn Đầu vào (HDM/PNK) cần chi và Hóa đơn Đầu ra (HDB) cần thu còn số dư công nợ chưa tất toán."
+              />
+            </div>
             <div className="kpi-value" style={{ color: "#d97706", fontVariantNumeric: "tabular-nums" }}>
               {taxComp ? `${taxComp.unpaidPayablesCount + taxComp.unpaidReceivablesCount} HĐ` : "..."}
             </div>
@@ -454,8 +477,8 @@ export default function CashHubScreen() {
               <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
                 <AppIcon name="WalletCards" size={18} style={{ color: "var(--brand)" }} />
                 {currentMeta.label}
+                <HelpTooltip align="left" text={currentMeta.desc} />
               </h3>
-              <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--muted)" }}>{currentMeta.desc}</p>
             </div>
 
             {/* 4-mode Voucher Type Switcher */}
@@ -710,10 +733,11 @@ export default function CashHubScreen() {
               <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
                 <AppIcon name="FileSpreadsheet" size={18} style={{ color: "var(--brand)" }} />
                 Sổ Thu chi &amp; Đối chiếu Chứng từ Thuế ({filteredVouchers.length} chứng từ)
+                <HelpTooltip
+                  align="left"
+                  text="Đồng bộ tự động 2 chiều từ Hóa đơn Đầu vào (HDM/PNK) và Hóa đơn Đầu ra (HDB). Hỗ trợ lọc theo trạng thái tuân thủ Thuế và xuất Bảng kê Thuế CSV."
+                />
               </h3>
-              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--muted)" }}>
-                Đồng bộ tự động 2 chiều từ Hóa đơn Đầu vào (HDM/PNK) và Hóa đơn Đầu ra (HDB).
-              </p>
             </div>
 
             <button type="button" className="button" onClick={handleExportTaxCsv} disabled={exportingCsv}>

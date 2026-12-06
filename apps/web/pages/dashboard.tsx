@@ -3,6 +3,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { PeriodFilter, PeriodFilterValue, filterByPeriod } from "../components/period-filter";
 import { fetchApi } from "../lib/api";
 
@@ -265,7 +266,13 @@ export default function DashboardPage() {
         {/* 4 CORE KPI METRICS */}
         <div className="kpi-grid" style={{ marginTop: 14 }}>
           <article className="kpi-card">
-            <div className="kpi-label">Tổng Doanh thu Bán hàng</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Tổng Doanh thu Bán hàng
+              <HelpTooltip
+                align="left"
+                text="Tổng giá trị hóa đơn đầu ra (dầu dừa thô, dầu lọc & cám dừa) phát sinh trong kỳ báo cáo đang chọn."
+              />
+            </div>
             <div className="kpi-value tabular-nums" style={{ color: "#0f172a" }}>
               {formatViMillions(totalSalesRevenue)}
             </div>
@@ -298,7 +305,12 @@ export default function DashboardPage() {
           </article>
 
           <article className="kpi-card">
-            <div className="kpi-label">Tổng Chi phí &amp; Mua vào</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Tổng Chi phí &amp; Mua vào
+              <HelpTooltip
+                text="Tổng giá trị thu mua cơm dừa nguyên liệu và các chi phí vận hành/quản lý xưởng đầu vào trong kỳ."
+              />
+            </div>
             <div className="kpi-value tabular-nums" style={{ color: "#0f172a" }}>
               {formatViMillions(totalPurchasingCost)}
             </div>
@@ -308,7 +320,12 @@ export default function DashboardPage() {
           </article>
 
           <article className="kpi-card">
-            <div className="kpi-label">Sản lượng Dầu thô Thu hồi</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Sản lượng Dầu thô Thu hồi
+              <HelpTooltip
+                text="Tổng khối lượng dầu dừa thu hồi từ các mẻ ép/lọc trong kỳ cùng tỷ lệ thu hồi trung bình (% Yield)."
+              />
+            </div>
             <div className="kpi-value tabular-nums" style={{ color: "#0f172a" }}>
               {formatViNumber(totalCrudeOilKg / 1000, 1)} Tấn
             </div>
@@ -318,7 +335,13 @@ export default function DashboardPage() {
           </article>
 
           <article className="kpi-card">
-            <div className="kpi-label">Lợi nhuận Gộp Tạm tính</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Lợi nhuận Gộp Tạm tính
+              <HelpTooltip
+                align="right"
+                text="Chênh lệch tạm tính giữa Tổng Doanh thu Bán hàng và Tổng Chi phí & Mua vào trong kỳ (chưa trừ khấu hao TSCĐ)."
+              />
+            </div>
             <div className="kpi-value tabular-nums" style={{ color: netProfit >= 0 ? "#059669" : "#dc2626" }}>
               {netProfit >= 0 ? "+" : ""}{formatViMillions(netProfit)}
             </div>

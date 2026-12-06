@@ -3,6 +3,7 @@ import { cashVoucherScreens, cashVouchers } from "@domain/index";
 import type { CashVoucherType, VoucherRecord } from "@domain/types";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { fetchApi, patchApi, postApi } from "../lib/api";
 import { StatusPill } from "../components/status-pill";
 
@@ -152,8 +153,10 @@ export default function CashVoucherScreen({ voucherType }: { voucherType: CashVo
         <section className="hero-panel">
           <div>
             <div className="eyebrow">{screen.voucherType} • Sổ Quỹ &amp; Ngân Hàng</div>
-            <h2 className="hero-title">{screen.title}</h2>
-            <p className="hero-copy">{screen.description}</p>
+            <h2 className="hero-title" style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 0 }}>
+              <span>{screen.title}</span>
+              <HelpTooltip align="left" size={18} text={screen.description} />
+            </h2>
           </div>
           <div className="sync-panel">
             <strong>{filteredVouchers.length}/{vouchers.length} chứng từ</strong>

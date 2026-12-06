@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { fetchApi } from "../lib/api";
 
 type CostKpis = {
@@ -136,7 +137,13 @@ export default function CostAccountingScreen() {
         {/* Compact KPI Banner - 80px high-density according to erp-ux-ui skill */}
         <div className="kpi-row-compact">
           <div className="kpi-card-compact" style={{ borderLeft: "4px solid #15936b" }}>
-            <span className="kpi-label">Giá thành 1 kg dầu thô</span>
+            <span className="kpi-label" style={{ display: "inline-flex", alignItems: "center" }}>
+              Giá thành 1 kg dầu thô
+              <HelpTooltip
+                align="left"
+                text="Công thức: (CP Nguyên liệu + CP Chế biến + CP Quản lý − Giá trị thu hồi cám dừa) / Tổng kg dầu thô thu hồi."
+              />
+            </span>
             <span className="kpi-value text-right" style={{ color: "#15936b" }}>
               {kpis ? `${kpis.unitCostPerKg.toLocaleString("vi-VN")} đ` : "..."}
             </span>
@@ -164,7 +171,12 @@ export default function CostAccountingScreen() {
           </div>
 
           <div className="kpi-card-compact" style={{ borderLeft: "4px solid #0f7bbf" }}>
-            <span className="kpi-label">Tổng CP sản xuất kỳ</span>
+            <span className="kpi-label" style={{ display: "inline-flex", alignItems: "center" }}>
+              Tổng CP sản xuất kỳ
+              <HelpTooltip
+                text="Tổng chi phí sản xuất ròng (TK 154) sau khi đã giảm trừ doanh thu thu hồi phụ phẩm cám dừa."
+              />
+            </span>
             <span className="kpi-value text-right">
               {kpis ? `${(kpis.totalNetCost / 1000000).toFixed(1)} Tr` : "..."}
             </span>

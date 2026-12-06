@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type { CostCategory, DocType, ProcessStage, AllocationMode, PurchasingInvoiceItem, PurchasingAttachmentItem, TraderSupplierItem, TraderType } from "@domain/types";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { fetchApi, postApi } from "../lib/api";
 import { Pagination } from "../components/pagination";
 import { PeriodFilter, PeriodFilterValue, filterByPeriod } from "../components/period-filter";
+import { LegalInvoicePrintModal, type LegalPrintDocumentData } from "../components/legal-invoice-print-modal";
+import { numberToVietnameseWords } from "../lib/vn-money-words";
 
 const currency = new Intl.NumberFormat("vi-VN", {
   style: "currency",
@@ -19,6 +22,11 @@ type FormState = {
   supplierName: string;
   supplierCode: string;
   taxCode: string;
+  counterpartyAddress: string;
+  counterpartyIdNo: string;
+  paymentMethodLabel: string;
+  taxAuthorityCode: string;
+  vatRateLabel: string;
   invoiceSeries: string;
   invoiceTemplate: string;
   costCategory: CostCategory;
@@ -46,6 +54,11 @@ const INITIAL_FORM: FormState = {
   supplierName: "Thương lái Ba Dừa (Bến Tre)",
   supplierCode: "TL-BADUA",
   taxCode: "",
+  counterpartyAddress: "Xã Tân Phú, Huyện Châu Thành, Bến Tre",
+  counterpartyIdNo: "",
+  paymentMethodLabel: "TM",
+  taxAuthorityCode: "",
+  vatRateLabel: "8%",
   invoiceSeries: "",
   invoiceTemplate: "",
   costCategory: "RAW_MATERIAL",
@@ -82,6 +95,7 @@ export default function PurchasingScreen() {
   // Trader classification (Mối quen vs Mối vãng lai) + Zalo
   const [suppliersList, setSuppliersList] = useState<TraderSupplierItem[]>([]);
   const [traderMode, setTraderMode] = useState<"REGULAR" | "WALK_IN">("REGULAR");
+  const [printDoc, setPrintDoc] = useState<LegalPrintDocumentData | null>(null);
   const [walkInPhone, setWalkInPhone] = useState("");
   const [isMobileDevice, setIsMobileDevice] = useState(false);
 
@@ -855,6 +869,11 @@ export default function PurchasingScreen() {
         traderType: isRaw ? traderMode : "VENDOR",
         supplierPhone: isRaw && traderMode === "WALK_IN" && walkInPhone.trim() ? walkInPhone.trim() : undefined,
         taxCode: form.taxCode.trim() || undefined,
+        counterpartyAddress: form.counterpartyAddress.trim() || undefined,
+        counterpartyIdNo: form.counterpartyIdNo.trim() || undefined,
+        paymentMethodLabel: form.paymentMethodLabel || (form.docType === "VAT_INVOICE" ? "CK" : "TM"),
+        taxAuthorityCode: form.taxAuthorityCode.trim() || undefined,
+        vatRateLabel: form.docType === "VAT_INVOICE" ? (form.vatRateLabel || `${form.vatRate}%`) : "KCT",
         invoiceSeries: form.invoiceSeries.trim() || undefined,
         invoiceTemplate: form.invoiceTemplate.trim() || undefined,
         costCategory: form.costCategory,
@@ -1008,10 +1027,15 @@ export default function PurchasingScreen() {
         <section className="hero-panel">
           <div>
             <div className="eyebrow">XƯỞNG ÉP DẦU DỪA</div>
-            <h2 className="hero-title">Hóa đơn Đầu vào & Thu mua cơm dừa</h2>
-            <p className="hero-copy">
-              Nhập nhanh phiếu cân thu mua cơm dừa từ thương lái (không VAT) và hóa đơn chi phí có VAT (điện, màng lọc, bảo trì, bao bì). Tự động phân loại chi phí & chống nhập trùng.
-            </p>
+            <h2 className="hero-title" style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 0 }}>
+              <span>Hóa đơn Đầu vào &amp; Thu mua cơm dừa</span>
+              <HelpTooltip
+                align="left"
+                size={18}
+                title="Nghiệp vụ Đầu vào & Thu mua"
+                text="Nhập nhanh phiếu cân thu mua cơm dừa từ thương lái (không VAT — bảng kê 01/TNDN) và hóa đơn chi phí có VAT (điện, màng lọc, bảo trì, bao bì). Hệ thống tự động phân loại chi phí, chống nhập trùng và liên kết công nợ TK 331."
+              />
+            </h2>
           </div>
           <div className="sync-panel" style={{ background: "#134e4a" }}>
             <strong style={{ color: "#34d399" }}>{filteredInvoices.length} chứng từ</strong>
@@ -1024,24 +1048,42 @@ export default function PurchasingScreen() {
         {/* KPI Grid */}
         <div className="kpi-grid">
           <article className="kpi-card">
-            <div className="kpi-label">Tổng chi phí & Thu mua</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Tổng chi phí &amp; Thu mua
+              <HelpTooltip
+                align="left"
+                text="Tổng giá trị toàn bộ phiếu cân thu mua cơm dừa và hóa đơn chi phí đầu vào phát sinh trong kỳ báo cáo đang chọn."
+              />
+            </div>
             <div className="kpi-value" style={{ color: "#15936b" }}>{currency.format(totalAmount)}</div>
-            <div className="kpi-delta">Toàn bộ đầu vào kỳ này</div>
           </article>
           <article className="kpi-card">
-            <div className="kpi-label">Cơm dừa nhập xưởng</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Cơm dừa nhập xưởng
+              <HelpTooltip
+                text="Tổng khối lượng cơm dừa nguyên liệu đã cân nhập kho trong kỳ để cấp cho các mẻ ép/lọc dầu dừa thô."
+              />
+            </div>
             <div className="kpi-value" style={{ color: "#0f7bbf" }}>{totalRawWeightTons.toFixed(2)} Tấn</div>
-            <div className="kpi-delta">Nguyên liệu cho các mẻ ép</div>
           </article>
           <article className="kpi-card">
-            <div className="kpi-label">Công nợ chưa trả</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Công nợ chưa trả
+              <HelpTooltip
+                text="Tổng số tiền phải trả (TK 331) còn nợ thương lái và nhà cung cấp dịch vụ chưa phát sinh chứng từ thanh toán."
+              />
+            </div>
             <div className="kpi-value" style={{ color: "#dc2626" }}>{currency.format(unpaidAmount)}</div>
-            <div className="kpi-delta">Cần thanh toán thương lái</div>
           </article>
           <article className="kpi-card">
-            <div className="kpi-label">Đã thanh toán</div>
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Đã thanh toán
+              <HelpTooltip
+                align="right"
+                text="Tổng giá trị các chứng từ đầu vào đã được tất toán qua Phiếu chi tiền mặt (PC) hoặc Báo nợ/UNC Ngân hàng (BN)."
+              />
+            </div>
             <div className="kpi-value" style={{ color: "#16a34a" }}>{currency.format(paidAmount)}</div>
-            <div className="kpi-delta">Đã sinh phiếu chi / báo nợ</div>
           </article>
         </div>
 
@@ -1062,16 +1104,19 @@ export default function PurchasingScreen() {
                   : form.docType === "PURCHASE_SLIP"
                   ? "Phiếu cân thu mua cơm dừa (Thương lái)"
                   : "Hóa đơn Chi phí có VAT"}
+                <HelpTooltip
+                  align="left"
+                  text={
+                    form.costCategory === "OVERHEAD"
+                      ? "Theo dõi nhanh chi phí phát sinh đột xuất: chỉ cần ghi rõ đối tượng, nội dung và ngày phát sinh."
+                      : form.costCategory === "PROCESSING"
+                      ? "Chi phí vận hành sản xuất: nhân công máy ép & lọc, cơ sở vật chất xưởng, điện nước."
+                      : form.docType === "PURCHASE_SLIP"
+                      ? "Bảng kê cân hàng theo chuyến xe từ thương lái (mẫu 01/TNDN), không chịu thuế VAT."
+                      : "Hóa đơn điện tử GTGT có thuế suất, MST và tệp PDF/XML đính kèm; cần thanh toán qua ngân hàng (BN) để khấu trừ thuế."
+                  }
+                />
               </h3>
-              <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--muted)" }}>
-                {form.costCategory === "OVERHEAD"
-                  ? "Theo dõi nhanh chi phí phát sinh: chỉ cần nắm rõ chi cho ai, nội dung là gì, và vào ngày nào."
-                  : form.costCategory === "PROCESSING"
-                  ? "Chi phí vận hành sản xuất: nhân công máy ép & lọc, cơ sở vật chất xưởng, điện nước."
-                  : form.docType === "PURCHASE_SLIP"
-                  ? "Bảng kê cân hàng theo chuyến xe từ thương lái, không chịu thuế VAT."
-                  : "Hóa đơn điện tử GTGT có thuế suất, MST và tệp PDF/XML đính kèm."}
-              </p>
             </div>
 
             {/* Doc Type Selector */}
@@ -1647,8 +1692,60 @@ export default function PurchasingScreen() {
                     />
                   </div>
 
+                  <div className="form-field span-3">
+                    <label style={{ display: "flex", alignItems: "center" }}>
+                      {form.docType === "PURCHASE_SLIP" ? "Số CCCD/CMND người bán" : "Mã CQT (nếu có)"}
+                      <HelpTooltip
+                        text={
+                          form.docType === "PURCHASE_SLIP"
+                            ? "Bắt buộc theo Bảng kê thu mua nông sản Mẫu 01/TNDN (TT 78/2014 & TT 96/2015) để được tính chi phí được trừ TNDN."
+                            : "Mã của Cơ quan thuế cấp trên Hóa đơn điện tử có mã (ký hiệu bắt đầu bằng chữ C)."
+                        }
+                      />
+                    </label>
+                    {form.docType === "PURCHASE_SLIP" ? (
+                      <input
+                        type="text"
+                        value={form.counterpartyIdNo}
+                        onChange={(e) => handleFormChange({ counterpartyIdNo: e.target.value })}
+                        placeholder="12 số CCCD thương lái"
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        value={form.taxAuthorityCode}
+                        onChange={(e) => handleFormChange({ taxAuthorityCode: e.target.value })}
+                        placeholder="00E26..."
+                      />
+                    )}
+                  </div>
+
                   <div className="form-field span-6">
-                    <label>TỔNG TIỀN THANH TOÁN (VNĐ) *</label>
+                    <label>{form.docType === "PURCHASE_SLIP" ? "Địa chỉ người bán (Mẫu 01/TNDN)" : "Địa chỉ Nhà cung cấp"}</label>
+                    <input
+                      type="text"
+                      value={form.counterpartyAddress}
+                      onChange={(e) => handleFormChange({ counterpartyAddress: e.target.value })}
+                      placeholder="Ấp/Xã/Huyện/Tỉnh của người bán..."
+                    />
+                  </div>
+
+                  <div className="form-field span-3">
+                    <label>Hình thức TT *</label>
+                    <select
+                      value={form.paymentMethodLabel}
+                      onChange={(e) => handleFormChange({ paymentMethodLabel: e.target.value })}
+                    >
+                      <option value="TM">TM (Tiền mặt)</option>
+                      <option value="CK">CK (Chuyển khoản)</option>
+                      <option value="TM/CK">TM/CK</option>
+                    </select>
+                  </div>
+
+                  <div className="form-field span-6">
+                    <label>
+                      TỔNG TIỀN THANH TOÁN (VNĐ) * — <span style={{ fontWeight: 500, fontStyle: "italic", fontSize: 12, color: "#047857" }}>{numberToVietnameseWords(Number(form.totalAmount) || 0)}</span>
+                    </label>
                     <input
                       type="text"
                       readOnly
@@ -1656,6 +1753,30 @@ export default function PurchasingScreen() {
                       style={{ background: "#ecfdf5", color: "#065f46", fontWeight: 800, fontSize: "16px" }}
                     />
                   </div>
+
+                  {form.docType === "VAT_INVOICE" && Number(form.totalAmount) >= 5000000 && (
+                    <div
+                      className="form-field span-12"
+                      style={{
+                        gridColumn: "1 / -1",
+                        background: "#fffbeb",
+                        border: "1px solid #fde68a",
+                        color: "#92400e",
+                        borderRadius: 8,
+                        padding: "8px 12px",
+                        fontSize: 12.5,
+                        display: "flex",
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8
+                      }}
+                    >
+                      <AppIcon name="AlertTriangle" size={16} />
+                      <span>
+                        <strong>Quy định Điều 26 NĐ 181/2025/NĐ-CP (hiệu lực 01/07/2025):</strong> Hóa đơn GTGT đầu vào từ <strong>5.000.000 đ</strong> trở lên bắt buộc thanh toán <strong>không dùng tiền mặt (BN/UNC)</strong> để được khấu trừ thuế GTGT &amp; tính chi phí được trừ.
+                      </span>
+                    </div>
+                  )}
 
                   <div className="form-field span-8">
                     <label>Nội dung chi tiết / Ghi chú</label>
@@ -1932,6 +2053,40 @@ export default function PurchasingScreen() {
 
                         {/* 7. Thao tác */}
                         <td style={{ textAlign: "center" }}>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 4, justifyContent: "center" }}>
+                            <button
+                              type="button"
+                              className="button"
+                              title={inv.docType === "PURCHASE_SLIP" ? "Xem & In Bảng kê Mẫu 01/TNDN (A4)" : "Xem & In Hóa đơn GTGT (A4)"}
+                              onClick={() =>
+                                setPrintDoc({
+                                  mode: inv.docType === "PURCHASE_SLIP" ? "PURCHASE_SLIP_01_TNDN" : "VAT_INVOICE_IN",
+                                  voucherNo: inv.voucherNo,
+                                  voucherDate: inv.voucherDate,
+                                  invoiceTemplate: inv.invoiceTemplate || "1",
+                                  invoiceSeries: inv.invoiceSeries,
+                                  taxAuthorityCode: inv.taxAuthorityCode,
+                                  paymentMethodLabel: inv.paymentMethodLabel || (inv.docType === "VAT_INVOICE" ? "CK" : "TM"),
+                                  counterpartyName: inv.supplierName,
+                                  counterpartyTaxCode: inv.taxCode,
+                                  counterpartyIdNo: inv.counterpartyIdNo,
+                                  counterpartyAddress: inv.counterpartyAddress,
+                                  vehiclePlate: inv.vehiclePlate,
+                                  itemName: inv.costCategory === "RAW_MATERIAL" ? "Cơm dừa nguyên liệu" : inv.description || "Chi phí vận hành xưởng",
+                                  unit: inv.netWeightKg ? "kg" : "Gói",
+                                  quantity: inv.netWeightKg || 1,
+                                  unitPrice: inv.unitPrice || inv.subtotal,
+                                  subtotal: inv.subtotal,
+                                  vatRateLabel: inv.vatRateLabel || (inv.vatRate ? `${inv.vatRate}%` : "KCT"),
+                                  vatAmount: inv.vatAmount || 0,
+                                  totalAmount: inv.totalAmount,
+                                  description: inv.description
+                                })
+                              }
+                              style={{ padding: "3px 6px", fontSize: "11px", display: "inline-flex", alignItems: "center" }}
+                            >
+                              <AppIcon name="Printer" size={12} />
+                            </button>
                           {inv.paymentStatus === "UNPAID" ? (
                             <div style={{ display: "flex", gap: "4px", justifyContent: "center" }}>
                               <button
@@ -1999,6 +2154,7 @@ export default function PurchasingScreen() {
                               Chi tiết
                             </button>
                           )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -2615,6 +2771,7 @@ export default function PurchasingScreen() {
           </div>
         </div>
       )}
+      <LegalInvoicePrintModal data={printDoc} onClose={() => setPrintDoc(null)} />
     </AppShell>
   );
 }
