@@ -35,10 +35,10 @@ export function PeriodFilter({ value, onChange, startDate, endDate }: PeriodFilt
           display: "flex",
           alignItems: "center",
           padding: "0 8px",
-          color: "#059669",
+          color: "var(--brand-strong)",
           fontSize: "12px",
           fontWeight: 700,
-          borderRight: "1px solid #e2e8f0",
+          borderRight: "1px solid var(--line)",
           marginRight: "4px"
         }}
       >
@@ -57,8 +57,8 @@ export function PeriodFilter({ value, onChange, startDate, endDate }: PeriodFilt
               padding: "4px 10px",
               borderRadius: "6px",
               border: "none",
-              background: isActive ? "#059669" : "transparent",
-              color: isActive ? "#ffffff" : "#475569",
+              background: isActive ? "var(--brand)" : "transparent",
+              color: isActive ? "#ffffff" : "var(--muted)",
               fontWeight: isActive ? 700 : 500,
               fontSize: "12px",
               cursor: "pointer",

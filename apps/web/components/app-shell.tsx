@@ -77,11 +77,26 @@ export function AppShell({ children, activeModule = "accounting" }: { children: 
       <aside className={`sidebar ${mobileMenuOpen ? "is-open" : ""}`}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 26 }}>
           <a href="/dashboard" className="brand" style={{ marginBottom: 0 }} onClick={() => setMobileMenuOpen(false)}>
-            <span className="brand-mark" style={{ background: "linear-gradient(135deg, #15936b 0%, #087f5b 100%)", color: "#fff", boxShadow: "0 4px 12px rgba(21, 147, 107, 0.35)", borderRadius: "10px", display: "grid", placeItems: "center" }}>
-              <AppIcon name="Droplet" size={20} />
+            <span
+              className="brand-mark"
+              style={{
+                background: "#18181b",
+                border: "1px solid rgba(212, 177, 142, 0.55)",
+                boxShadow: "0 4px 12px rgba(0, 0, 0, 0.35)",
+                borderRadius: "10px",
+                overflow: "hidden",
+                padding: 0,
+                display: "block"
+              }}
+            >
+              <img
+                src="/phu-hai-oil-logo.jpg"
+                alt="Phú Hải Oil"
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
             </span>
             <span>
-              <span className="brand-title">Dầu Dừa</span>
+              <span className="brand-title" style={{ letterSpacing: "0.01em" }}>Phú Hải Oil</span>
               <span className="brand-subtitle">Quản trị Xưởng &amp; Giá thành</span>
             </span>
           </a>
@@ -171,7 +186,7 @@ export function AppShell({ children, activeModule = "accounting" }: { children: 
             >
               <AppIcon name="Menu" size={17} />
             </button>
-            <h1>Hệ thống Quản lý Thu mua & Ép lọc Dầu dừa thô</h1>
+            <h1>Phú Hải Oil — Quản trị Thu mua &amp; Ép lọc Dầu dừa</h1>
           </div>
           <div className="topbar-actions">
             <span className="avatar" title="Quản trị Xưởng (admin1)">AD</span>

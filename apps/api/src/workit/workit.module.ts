@@ -3,6 +3,7 @@ import { ApprovalsController } from "./approvals.controller";
 import { CapitalController } from "./capital.controller";
 import { CashController } from "./cash.controller";
 import { CostAccountingController } from "./cost-accounting.controller";
+import { DebtsController } from "./debts.controller";
 import { JobsController } from "./jobs.controller";
 import { ModulesController } from "./modules.controller";
 import { ProductionController } from "./production.controller";
@@ -26,6 +27,7 @@ import { WorkitService } from "./workit.service";
     SalesController,
     SuppliersController,
     CostAccountingController,
+    DebtsController,
     CashController,
     CapitalController,
     ApprovalsController,

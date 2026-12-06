@@ -240,8 +240,8 @@ export default function DashboardPage() {
             <div
               className="tabular-nums"
               style={{
-                background: "#134e4a",
-                color: "#ecfdf5",
+                background: "var(--sync-bg)",
+                color: "var(--sidebar-ink)",
                 padding: "6px 12px",
                 borderRadius: 8,
                 fontSize: 12.5,
@@ -252,7 +252,7 @@ export default function DashboardPage() {
                 whiteSpace: "nowrap"
               }}
             >
-              <strong style={{ color: "#34d399", fontWeight: 800 }}>
+              <strong style={{ color: "var(--brand-gold)", fontWeight: 800 }}>
                 {loading ? "..." : `${filteredBatches.length} Mẻ ép`}
               </strong>
               <span style={{ opacity: 0.45 }}>|</span>

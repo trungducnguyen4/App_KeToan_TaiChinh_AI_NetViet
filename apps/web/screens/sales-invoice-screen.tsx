@@ -1208,7 +1208,7 @@ export default function SalesInvoiceScreen() {
                             style={{
                               padding: "4px 8px",
                               fontSize: 11,
-                              background: "#059669",
+                              background: "var(--brand)",
                               color: "#fff",
                               border: "none",
                               display: "inline-flex",

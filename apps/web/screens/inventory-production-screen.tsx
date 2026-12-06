@@ -223,10 +223,16 @@ export default function InventoryProductionScreen() {
       <div className="workspace">
         {/* Breadcrumb & Period Filter */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-          <div className="breadcrumb" style={{ margin: 0 }}>
-            <span>Trang chủ</span>
+          <div className="breadcrumb" style={{ margin: 0, alignItems: "center" }}>
+            <a className="breadcrumb-link" href="/dashboard">Trang chủ</a>
             <span>/</span>
-            <span>Kho &amp; Công đoạn Ép/Lọc</span>
+            <strong style={{ color: "var(--ink)" }}>Kho &amp; Công đoạn Ép/Lọc</strong>
+            <span style={{ color: "var(--muted)" }}>/ Hiệu suất {avgYieldRate}% Thu hồi dầu</span>
+            <HelpTooltip
+              align="left"
+              title="Nghiệp vụ Sản xuất & Định mức"
+              text="Ghi nhận sản lượng cơm dừa đưa vào máy ép, dầu dừa thô thu được sau lọc, đo lường tỷ lệ thu hồi (% Yield) và xếp hạng chất lượng nguyên liệu theo từng thương lái."
+            />
           </div>
 
           <PeriodFilter
@@ -238,30 +244,8 @@ export default function InventoryProductionScreen() {
           />
         </div>
 
-        {/* Hero Section */}
-        <section className="hero-panel">
-          <div>
-            <div className="eyebrow">CÔNG ĐOẠN SẢN XUẤT DẦU DỪA THÔ</div>
-            <h2 className="hero-title" style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 0 }}>
-              <span>Kho &amp; Công đoạn Ép/Lọc Dầu dừa</span>
-              <HelpTooltip
-                align="left"
-                size={18}
-                title="Nghiệp vụ Sản xuất & Định mức"
-                text="Ghi nhận sản lượng cơm dừa đưa vào máy ép, dầu dừa thô thu được sau lọc, đo lường tỷ lệ thu hồi (% Yield) và xếp hạng chất lượng nguyên liệu theo từng thương lái."
-              />
-            </h2>
-          </div>
-          <div className="sync-panel" style={{ background: "#0f766e" }}>
-            <strong style={{ color: "#a7f3d0" }}>{avgYieldRate}% Thu hồi</strong>
-            <span>
-              Định mức bình quân toàn xưởng: 1 tấn cơm dừa ép được {(Number(avgYieldRate) * 10).toFixed(0)} kg dầu dừa thô (~{(Number(avgYieldRate) * 10 / 0.915).toFixed(0)} lít).
-            </span>
-          </div>
-        </section>
-
         {/* KPI Grid */}
-        <div className="kpi-grid" style={{ marginBottom: "20px" }}>
+        <div className="kpi-grid" style={{ marginTop: 14, marginBottom: "20px" }}>
           {/* Card 1: Cơm dừa đưa vào ép */}
           <article className="kpi-card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "14px 16px" }}>
             <div>

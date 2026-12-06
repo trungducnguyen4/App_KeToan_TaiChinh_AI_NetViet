@@ -40,7 +40,7 @@ export default function LoginPage() {
   return (
     <>
       <Head>
-        <title>Đăng nhập | Dầu Dừa - Hệ thống Quản trị Xưởng &amp; Giá thành</title>
+        <title>Đăng nhập | Phú Hải Oil — Hệ thống Quản trị Xưởng &amp; Giá thành</title>
       </Head>
 
       <div
@@ -49,7 +49,7 @@ export default function LoginPage() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "linear-gradient(135deg, #0b3f34 0%, #15936b 100%)",
+          background: "linear-gradient(135deg, #141416 0%, #24201c 55%, #4a3726 100%)",
           padding: "20px"
         }}
       >
@@ -59,7 +59,8 @@ export default function LoginPage() {
             maxWidth: "440px",
             background: "#ffffff",
             borderRadius: "16px",
-            boxShadow: "0 20px 40px rgba(0, 0, 0, 0.25)",
+            boxShadow: "0 24px 48px rgba(0, 0, 0, 0.42)",
+            border: "1px solid rgba(212, 177, 142, 0.35)",
             padding: "36px 32px",
             boxSizing: "border-box"
           }}
@@ -68,53 +69,56 @@ export default function LoginPage() {
           <div style={{ textAlign: "center", marginBottom: "28px" }}>
             <div
               style={{
-                width: "56px",
-                height: "56px",
-                borderRadius: "14px",
-                background: "linear-gradient(135deg, #15936b 0%, #087f5b 100%)",
-                color: "#ffffff",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                boxShadow: "0 8px 16px rgba(21, 147, 107, 0.35)",
+                width: "72px",
+                height: "72px",
+                borderRadius: "16px",
+                background: "#18181b",
+                border: "1.5px solid rgba(212, 177, 142, 0.65)",
+                overflow: "hidden",
+                display: "inline-block",
+                boxShadow: "0 10px 24px rgba(0, 0, 0, 0.28)",
                 marginBottom: "14px"
               }}
             >
-              <AppIcon name="Droplet" size={28} />
+              <img
+                src="/phu-hai-oil-logo.jpg"
+                alt="Phú Hải Oil"
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
             </div>
             <h1
               style={{
                 margin: "0 0 6px",
                 fontSize: "24px",
                 fontWeight: 800,
-                color: "#0f172a",
-                letterSpacing: "-0.5px"
+                color: "#1c1917",
+                letterSpacing: "-0.3px"
               }}
             >
-              Dầu Dừa
+              Phú Hải Oil
             </h1>
             <p
               style={{
                 margin: 0,
                 fontSize: "14px",
-                color: "#64748b",
+                color: "#6b625a",
                 fontWeight: 500
               }}
             >
-              Hệ thống Quản trị Xưởng Ép Dầu Dừa Thô
+              Hệ thống Quản trị Xưởng Ép Dầu Dừa &amp; Kế toán
             </p>
           </div>
 
           {/* Quick Credential Hint Box */}
           <div
             style={{
-              background: "#ecfdf5",
-              border: "1px solid #a7f3d0",
+              background: "#faf6f1",
+              border: "1px solid #dfc7ae",
               borderRadius: "10px",
               padding: "12px 14px",
               marginBottom: "24px",
               fontSize: "13px",
-              color: "#065f46"
+              color: "#7d5a37"
             }}
           >
             <div style={{ fontWeight: 700, marginBottom: "4px", display: "flex", alignItems: "center", gap: 6 }}>
@@ -221,13 +225,13 @@ export default function LoginPage() {
                 width: "100%",
                 height: "44px",
                 borderRadius: "8px",
-                background: "linear-gradient(135deg, #15936b 0%, #087f5b 100%)",
+                background: "linear-gradient(135deg, #a67c52 0%, #7d5a37 100%)",
                 border: "none",
                 color: "#ffffff",
                 fontSize: "15px",
                 fontWeight: 700,
                 cursor: isLoading ? "not-allowed" : "pointer",
-                boxShadow: "0 4px 12px rgba(21, 147, 107, 0.35)",
+                boxShadow: "0 4px 14px rgba(125, 90, 55, 0.35)",
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -242,7 +246,7 @@ export default function LoginPage() {
 
           {/* Footer note */}
           <div style={{ marginTop: "24px", textAlign: "center", fontSize: "12px", color: "#94a3b8" }}>
-            Hệ thống Quản lý Kế toán &amp; Điều hành Xưởng Ép Dầu Dừa
+            Phú Hải Oil — Hệ thống Quản lý Kế toán &amp; Điều hành Xưởng
           </div>
         </div>
       </div>
