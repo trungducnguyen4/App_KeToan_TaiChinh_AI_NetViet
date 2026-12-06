@@ -2915,156 +2915,571 @@ export class WorkitService {
     return created.id;
   }
 
-  async getCostAccountingSummary() {
-    const context = await this.ensureDefaultContext();
+  private resolvePeriodWindow(period?: string): {
+    threshold: Date | null;
+    periodKey: string;
+    monthsCount: number;
+  } {
+    const key = (period || "ALL").toUpperCase();
+    if (key === "ALL") {
+      return { threshold: null, periodKey: "ALL", monthsCount: 0 };
+    }
+    const anchor = new Date("2026-11-22T00:00:00.000Z");
+    const monthsCount = key === "1M" ? 1 : key === "6M" ? 6 : 3;
+    const threshold = new Date(anchor);
+    threshold.setMonth(threshold.getMonth() - monthsCount);
+    return { threshold, periodKey: key === "1M" || key === "6M" ? key : "3M", monthsCount };
+  }
 
-    const [batches, costVouchers] = await Promise.all([
+  async getDebtsSummary(query?: { period?: string; side?: string }) {
+    const context = await this.ensureDefaultContext();
+    const { threshold, periodKey } = this.resolvePeriodWindow(query?.period || "3M");
+    const sideFilter = (query?.side || "ALL").toUpperCase();
+
+    const [invoices, allPayments] = await Promise.all([
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: { in: ["PNK", "HDM", "HDB"] },
+          ...(threshold ? { voucherDate: { gte: threshold } } : {})
+        },
+        include: { lines: true },
+        orderBy: { voucherDate: "desc" }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: { in: ["PT", "PC", "BC", "BN"] },
+          reference_invoice_no: { not: null }
+        },
+        select: {
+          reference_invoice_no: true,
+          voucherNo: true,
+          voucherType: true,
+          total_debit: true,
+          total_credit: true,
+          voucherDate: true,
+          payment_channel: true
+        }
+      })
+    ]);
+
+    const paymentsByInvoice = new Map<string, typeof allPayments>();
+    for (const p of allPayments) {
+      if (!p.reference_invoice_no) continue;
+      const list = paymentsByInvoice.get(p.reference_invoice_no) ?? [];
+      list.push(p);
+      paymentsByInvoice.set(p.reference_invoice_no, list);
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    type DebtInvoiceItem = {
+      id: string;
+      voucherNo: string;
+      voucherDate: string;
+      dueDate: string;
+      docType: string;
+      side: "AR" | "AP";
+      totalAmount: number;
+      paidAmount: number;
+      remainingAmount: number;
+      overdueDays: number;
+      isOverdue: boolean;
+      paymentStatus: "PAID" | "PARTIAL" | "UNPAID";
+      description: string;
+    };
+
+    type CounterpartyRow = {
+      key: string;
+      side: "AR" | "AP";
+      name: string;
+      taxCode?: string;
+      invoiceCount: number;
+      unpaidInvoiceCount: number;
+      totalInvoiced: number;
+      totalPaid: number;
+      remainingAmount: number;
+      overdueAmount: number;
+      maxOverdueDays: number;
+      invoices: DebtInvoiceItem[];
+    };
+
+    const counterpartyMap = new Map<string, CounterpartyRow>();
+    const agingBuckets = [
+      { key: "CURRENT", label: "Trong hạn thanh toán", arAmount: 0, arCount: 0, apAmount: 0, apCount: 0 },
+      { key: "D1_15", label: "Quá hạn 1 – 15 ngày", arAmount: 0, arCount: 0, apAmount: 0, apCount: 0 },
+      { key: "D16_30", label: "Quá hạn 16 – 30 ngày", arAmount: 0, arCount: 0, apAmount: 0, apCount: 0 },
+      { key: "D30_PLUS", label: "Quá hạn trên 30 ngày", arAmount: 0, arCount: 0, apAmount: 0, apCount: 0 }
+    ];
+
+    let totalReceivable = 0;
+    let overdueReceivable = 0;
+    let unpaidArCount = 0;
+    let totalPayable = 0;
+    let overduePayable = 0;
+    let unpaidApCount = 0;
+
+    for (const v of invoices) {
+      const side: "AR" | "AP" = v.voucherType === "HDB" ? "AR" : "AP";
+      const totalAmount = Number(
+        side === "AR" ? (v.total_debit || v.total_credit || 0) : (v.total_credit || v.total_debit || 0)
+      );
+
+      const linkedPayments = (paymentsByInvoice.get(v.voucherNo) ?? []).filter((p) =>
+        side === "AR"
+          ? p.voucherType === "PT" || p.voucherType === "BC"
+          : p.voucherType === "PC" || p.voucherType === "BN"
+      );
+      const linkedPaidSum = linkedPayments.reduce(
+        (sum, p) => sum + Number(p.total_debit || p.total_credit || 0),
+        0
+      );
+      const paidAmount = Math.min(totalAmount, Math.max(Number(v.matched_amount || 0), linkedPaidSum));
+      const remainingAmount = Math.max(0, totalAmount - paidAmount);
+
+      let paymentStatus: "PAID" | "PARTIAL" | "UNPAID" = "UNPAID";
+      if (remainingAmount === 0 && totalAmount > 0) paymentStatus = "PAID";
+      else if (paidAmount > 0) paymentStatus = "PARTIAL";
+
+      const termDays = v.payment_term_days !== null && v.payment_term_days !== undefined
+        ? v.payment_term_days
+        : side === "AR" ? 15 : 7;
+      const dueDateObj = v.due_date
+        ? new Date(v.due_date)
+        : new Date(v.voucherDate.getTime() + termDays * 86400000);
+      const dueCompare = new Date(dueDateObj);
+      dueCompare.setHours(0, 0, 0, 0);
+      const diffDays = Math.round((dueCompare.getTime() - today.getTime()) / 86400000);
+      const isOverdue = paymentStatus !== "PAID" && diffDays < 0;
+      const overdueDays = isOverdue ? Math.abs(diffDays) : 0;
+
+      const counterpartyName =
+        v.supplier_name ||
+        (side === "AR"
+          ? v.description?.split("cho khách ")[1]?.split(" (")[0] || "Khách mua dầu"
+          : "Thương lái / NCC");
+
+      if (remainingAmount > 0) {
+        if (side === "AR") {
+          totalReceivable += remainingAmount;
+          unpaidArCount += 1;
+          if (isOverdue) overdueReceivable += remainingAmount;
+        } else {
+          totalPayable += remainingAmount;
+          unpaidApCount += 1;
+          if (isOverdue) overduePayable += remainingAmount;
+        }
+
+        const bucketIdx =
+          overdueDays === 0 ? 0 : overdueDays <= 15 ? 1 : overdueDays <= 30 ? 2 : 3;
+        if (side === "AR") {
+          agingBuckets[bucketIdx].arAmount += remainingAmount;
+          agingBuckets[bucketIdx].arCount += 1;
+        } else {
+          agingBuckets[bucketIdx].apAmount += remainingAmount;
+          agingBuckets[bucketIdx].apCount += 1;
+        }
+      }
+
+      const cpKey = `${side}::${counterpartyName.trim().toLowerCase()}`;
+      let cp = counterpartyMap.get(cpKey);
+      if (!cp) {
+        cp = {
+          key: cpKey,
+          side,
+          name: counterpartyName,
+          taxCode: v.tax_code || undefined,
+          invoiceCount: 0,
+          unpaidInvoiceCount: 0,
+          totalInvoiced: 0,
+          totalPaid: 0,
+          remainingAmount: 0,
+          overdueAmount: 0,
+          maxOverdueDays: 0,
+          invoices: []
+        };
+        counterpartyMap.set(cpKey, cp);
+      }
+      if (!cp.taxCode && v.tax_code) cp.taxCode = v.tax_code;
+      cp.invoiceCount += 1;
+      cp.totalInvoiced += totalAmount;
+      cp.totalPaid += paidAmount;
+      cp.remainingAmount += remainingAmount;
+      if (remainingAmount > 0) {
+        cp.unpaidInvoiceCount += 1;
+        if (isOverdue) {
+          cp.overdueAmount += remainingAmount;
+          if (overdueDays > cp.maxOverdueDays) cp.maxOverdueDays = overdueDays;
+        }
+        cp.invoices.push({
+          id: v.id,
+          voucherNo: v.voucherNo,
+          voucherDate: v.voucherDate.toISOString().slice(0, 10),
+          dueDate: dueDateObj.toISOString().slice(0, 10),
+          docType: v.doc_type || (v.voucherType === "PNK" ? "PURCHASE_SLIP" : "VAT_INVOICE"),
+          side,
+          totalAmount,
+          paidAmount,
+          remainingAmount,
+          overdueDays,
+          isOverdue,
+          paymentStatus,
+          description: v.description || ""
+        });
+      }
+    }
+
+    const counterparties = Array.from(counterpartyMap.values())
+      .filter((c) => sideFilter === "ALL" || c.side === sideFilter)
+      .map((c) => ({
+        ...c,
+        invoices: c.invoices.sort((a, b) => b.overdueDays - a.overdueDays || b.remainingAmount - a.remainingAmount)
+      }))
+      .sort((a, b) => b.remainingAmount - a.remainingAmount || b.totalInvoiced - a.totalInvoiced);
+
+    return {
+      period: periodKey,
+      kpis: {
+        totalReceivable,
+        overdueReceivable,
+        unpaidArCount,
+        totalPayable,
+        overduePayable,
+        unpaidApCount,
+        netDebtPosition: totalReceivable - totalPayable
+      },
+      agingBuckets,
+      counterparties
+    };
+  }
+
+  async getCostAccountingSummary(period?: string) {
+    const context = await this.ensureDefaultContext();
+    const { threshold, periodKey, monthsCount } = this.resolvePeriodWindow(period || "ALL");
+
+    const [batches, inputVouchers, salesVouchers, rawAssets, bankPayments] = await Promise.all([
       this.prisma.productionBatch.findMany({
-        where: { organizationId: context.organization.id },
+        where: {
+          organizationId: context.organization.id,
+          ...(threshold ? { batchDate: { gte: threshold } } : {})
+        },
         orderBy: { batchDate: "desc" }
       }),
       this.prisma.voucher.findMany({
         where: {
           organizationId: context.organization.id,
-          voucherType: { in: ["PNK", "HDM"] }
+          voucherType: { in: ["PNK", "HDM"] },
+          ...(threshold ? { voucherDate: { gte: threshold } } : {})
         },
-        include: {
-          lines: true
+        include: { lines: true },
+        orderBy: { voucherDate: "desc" }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: "HDB",
+          ...(threshold ? { voucherDate: { gte: threshold } } : {})
+        },
+        include: { lines: true },
+        orderBy: { voucherDate: "desc" }
+      }),
+      this.prisma.fixed_assets.findMany({
+        where: { organization_id: context.organization.id }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          organizationId: context.organization.id,
+          voucherType: "BN",
+          reference_invoice_no: { not: null }
+        },
+        select: {
+          reference_invoice_no: true,
+          voucherNo: true,
+          total_debit: true
         }
       })
     ]);
+
+    const bankPaymentByInvoice = new Map<string, string>();
+    for (const bp of bankPayments) {
+      if (bp.reference_invoice_no) {
+        bankPaymentByInvoice.set(bp.reference_invoice_no, bp.voucherNo);
+      }
+    }
 
     const totalRawKgProcessed = batches.reduce((sum, b) => sum + Number(b.rawMaterialKg), 0);
     const totalCrudeOilKgProduced = batches.reduce((sum, b) => sum + Number(b.crudeOilKg), 0);
     const totalCrudeOilLitersProduced = batches.reduce((sum, b) => sum + Number(b.crudeOilLiters), 0);
     const totalByproductKgProduced = batches.reduce((sum, b) => sum + Number(b.byproductKg), 0);
 
+    // 1. Single Source of Truth = Chứng từ kế toán đầu vào (PNK/HDM)
     let rawMaterialCost = 0;
     let rawMaterialKgPurchased = 0;
+    let rawVoucherCount = 0;
     let processingCostEp = 0;
+    let epVoucherCount = 0;
     let processingCostLoc = 0;
-    let processingCostDongPhuy = 0;
+    let locVoucherCount = 0;
+    let processingCostOther = 0;
     let overheadCost = 0;
+    let overheadVoucherCount = 0;
 
-    for (const v of costVouchers) {
-      const amount = v.lines.reduce((s, l) => s + Number(l.debit_amount || 0), 0);
+    let inputVatSubtotal = 0;
+    let inputVatTotal = 0;
+    let inputVatEligible = 0;
+    let inputVatPendingUnc = 0;
+    let inputVatCount = 0;
+    let inputVatPendingCount = 0;
+    const inputVatPendingList: Array<{
+      id: string;
+      voucherNo: string;
+      voucherDate: string;
+      supplierName: string;
+      taxCode?: string;
+      subtotal: number;
+      vatAmount: number;
+      totalAmount: number;
+    }> = [];
+
+    const distinctMonths = new Set<string>();
+
+    for (const v of inputVouchers) {
+      distinctMonths.add(v.voucherDate.toISOString().slice(0, 7));
+      const isVatInvoice = v.doc_type === "VAT_INVOICE" || v.voucherType === "HDM";
+      const totalAmount = Number(v.total_credit || v.total_debit || 0);
+      const firstDebitLine = v.lines.find((l) => Number(l.debit_amount) > 0) || v.lines[0];
+      const vatLine = isVatInvoice
+        ? v.lines.find((l) => l !== firstDebitLine && Number(l.debit_amount) > 0 && Number(l.tax_rate || 0) > 0)
+        : undefined;
+      const vatAmount = isVatInvoice
+        ? (vatLine ? Number(vatLine.debit_amount) : Math.max(0, totalAmount - Number(firstDebitLine?.debit_amount || totalAmount)))
+        : 0;
+      const subtotal = isVatInvoice ? Math.max(0, totalAmount - vatAmount) : totalAmount;
       const kg = v.lines.reduce((s, l) => s + Number(l.quantity || 0), 0);
 
       if (v.cost_category === "RAW_MATERIAL" || !v.cost_category) {
-        rawMaterialCost += amount;
+        rawMaterialCost += subtotal;
         rawMaterialKgPurchased += kg;
+        rawVoucherCount += 1;
       } else if (v.cost_category === "PROCESSING") {
-        if (v.process_stage === "EP") processingCostEp += amount;
-        else if (v.process_stage === "LOC") processingCostLoc += amount;
-        else processingCostDongPhuy += amount;
+        if (v.process_stage === "EP") {
+          processingCostEp += subtotal;
+          epVoucherCount += 1;
+        } else if (v.process_stage === "LOC") {
+          processingCostLoc += subtotal;
+          locVoucherCount += 1;
+        } else {
+          processingCostOther += subtotal;
+        }
       } else if (v.cost_category === "OVERHEAD") {
-        overheadCost += amount;
+        overheadCost += subtotal;
+        overheadVoucherCount += 1;
+      }
+
+      if (isVatInvoice) {
+        inputVatCount += 1;
+        inputVatSubtotal += subtotal;
+        inputVatTotal += vatAmount;
+        const requiresUnc = totalAmount >= 5_000_000;
+        const hasUnc = bankPaymentByInvoice.has(v.voucherNo);
+        if (!requiresUnc || hasUnc) {
+          inputVatEligible += vatAmount;
+        } else {
+          inputVatPendingUnc += vatAmount;
+          inputVatPendingCount += 1;
+          inputVatPendingList.push({
+            id: v.id,
+            voucherNo: v.voucherNo,
+            voucherDate: v.voucherDate.toISOString().slice(0, 10),
+            supplierName: v.supplier_name || "Nhà cung cấp",
+            taxCode: v.tax_code || undefined,
+            subtotal,
+            vatAmount,
+            totalAmount
+          });
+        }
       }
     }
 
-    const totalBatchRawCost = batches.reduce((sum, b) => sum + Number(b.rawMaterialCost || 0), 0);
-    const totalBatchProcCost = batches.reduce((sum, b) => sum + Number(b.processingCost || 0), 0);
-    const totalBatchOvhCost = batches.reduce((sum, b) => sum + Number(b.overheadCost || 0), 0);
-    const totalBatchBprRecovery = batches.reduce((sum, b) => sum + Number(b.byproductRecovery || 0), 0);
+    // 2. Single Source of Truth = Chứng từ kế toán đầu ra (HDB)
+    let crudeOilRevenue = 0;
+    let crudeOilKgSold = 0;
+    let filteredOilRevenue = 0;
+    let filteredOilKgSold = 0;
+    let byproductSalesRevenue = 0;
+    let byproductKgSold = 0;
+    let byproductVoucherCount = 0;
 
-    const effectiveRawCost = Math.max(rawMaterialCost, totalBatchRawCost);
-    const effectiveProcessingCost = Math.max(processingCostEp + processingCostLoc + processingCostDongPhuy, totalBatchProcCost);
-    const effectiveOverheadCost = Math.max(overheadCost, totalBatchOvhCost);
-    const effectiveByproductRecovery = totalBatchBprRecovery > 0 ? totalBatchBprRecovery : Math.round(totalByproductKgProduced * 1200);
+    let outputVatSubtotal = 0;
+    let outputVatTotal = 0;
+    let outputVatCount = 0;
 
-    const totalNetProductionCost = effectiveRawCost + effectiveProcessingCost + effectiveOverheadCost - effectiveByproductRecovery;
-    
-    const unitCostPerKg = totalCrudeOilKgProduced > 0 
-      ? Math.round(totalNetProductionCost / totalCrudeOilKgProduced) 
-      : 21450;
-    const unitCostPerLiter = totalCrudeOilLitersProduced > 0 
-      ? Math.round(totalNetProductionCost / totalCrudeOilLitersProduced) 
-      : Math.round(unitCostPerKg / 1.093);
+    for (const v of salesVouchers) {
+      distinctMonths.add(v.voucherDate.toISOString().slice(0, 7));
+      const firstLine = v.lines.find((l) => l.quantity && Number(l.quantity) > 0) || v.lines[0];
+      const quantity = firstLine?.quantity ? Number(firstLine.quantity) : 0;
+      const unitPrice = firstLine?.unit_price ? Number(firstLine.unit_price) : 0;
+      const vatLine = v.lines.find((l) => l.tax_rate && Number(l.tax_rate) > 0);
+      const vatRate = vatLine?.tax_rate ? Number(vatLine.tax_rate) : 0;
 
-    const avgYieldRate = totalRawKgProcessed > 0
-      ? Number(((totalCrudeOilKgProduced / totalRawKgProcessed) * 100).toFixed(2))
-      : 21.37;
+      const totalAmount = Number(v.total_debit || v.total_credit || 0);
+      const subtotal =
+        quantity > 0 && unitPrice > 0
+          ? Math.round(quantity * unitPrice)
+          : vatRate > 0
+            ? Math.round(totalAmount / (1 + vatRate / 100))
+            : totalAmount;
+      const vatAmount = Math.max(0, totalAmount - subtotal);
+
+      const productType = v.cost_category || firstLine?.cost_category || "CRUDE_OIL";
+      if (
+        productType === "MEAL_BROWN" ||
+        productType === "MEAL_WHITE" ||
+        productType === "MEAL_WHOLE" ||
+        productType === "BYPRODUCT"
+      ) {
+        byproductSalesRevenue += subtotal;
+        byproductKgSold += quantity;
+        byproductVoucherCount += 1;
+      } else if (productType === "FILTERED_OIL") {
+        filteredOilRevenue += subtotal;
+        filteredOilKgSold += quantity;
+      } else {
+        crudeOilRevenue += subtotal;
+        crudeOilKgSold += quantity;
+      }
+
+      if (v.doc_type === "VAT_INVOICE" || vatAmount > 0) {
+        outputVatCount += 1;
+        outputVatSubtotal += subtotal;
+        outputVatTotal += vatAmount;
+      }
+    }
+
+    const totalProcessingCost = processingCostEp + processingCostLoc + processingCostOther;
+    const totalNetProductionCost =
+      rawMaterialCost + totalProcessingCost + overheadCost - byproductSalesRevenue;
+
+    const unitCostPerKg =
+      totalCrudeOilKgProduced > 0 ? Math.round(totalNetProductionCost / totalCrudeOilKgProduced) : 0;
+    const unitCostPerLiter =
+      totalCrudeOilLitersProduced > 0
+        ? Math.round(totalNetProductionCost / totalCrudeOilLitersProduced)
+        : Math.round(unitCostPerKg * 0.915);
+
+    const avgYieldRate =
+      totalRawKgProcessed > 0
+        ? Number(((totalCrudeOilKgProduced / totalRawKgProcessed) * 100).toFixed(2))
+        : 0;
 
     const targetUnitCost = 21500;
     const unitCostVariance = unitCostPerKg - targetUnitCost;
-    const varianceStatus = unitCostVariance <= 0 ? "EXCELLENT" : unitCostVariance <= 800 ? "WARNING" : "DANGER";
+    const varianceStatus =
+      unitCostVariance <= 0 ? "EXCELLENT" : unitCostVariance <= 800 ? "WARNING" : "DANGER";
 
     const costElements = [
       {
         id: "1",
         code: "CP_RAW",
-        name: "Nguyên liệu cơm dừa thu mua",
+        name: "Nguyên liệu cơm dừa thu mua (PNK)",
         category: "RAW_MATERIAL",
-        actualAmount: effectiveRawCost,
-        targetAmount: Math.round(totalCrudeOilKgProduced * (4200 / 0.21)),
-        unitRate: totalCrudeOilKgProduced > 0 ? Math.round(effectiveRawCost / totalCrudeOilKgProduced) : 19600,
+        actualAmount: rawMaterialCost,
+        targetAmount: Math.round(totalCrudeOilKgProduced * 20000),
+        unitRate: totalCrudeOilKgProduced > 0 ? Math.round(rawMaterialCost / totalCrudeOilKgProduced) : 0,
         targetUnitRate: 20000,
-        description: "Tiền thu mua cơm dừa từ thương lái + cước xe bốc xếp",
-        note: `Thu hồi bình quân ${avgYieldRate}% dầu thô`
+        description: "Tổng hợp trực tiếp từ chứng từ thu mua cơm dừa (không VAT)",
+        note: `${rawVoucherCount} phiếu cân • ${rawMaterialKgPurchased.toLocaleString("vi-VN")} kg nhập • Thu hồi ${avgYieldRate}%`
       },
       {
         id: "2",
-        code: "CP_POWER",
-        name: "Điện sản xuất máy ép & bơm dầu",
+        code: "CP_EP",
+        name: "Chi phí Công đoạn Ép (Điện 3 pha & Bảo trì máy ép)",
         category: "PROCESSING",
-        actualAmount: Math.round(effectiveProcessingCost * 0.55),
-        targetAmount: Math.round(totalCrudeOilKgProduced * 950),
-        unitRate: totalCrudeOilKgProduced > 0 ? Math.round((effectiveProcessingCost * 0.55) / totalCrudeOilKgProduced) : 950,
-        targetUnitRate: 1000,
-        description: "Điện 3 pha động cơ ép trục vít & bơm dầu cao áp",
-        note: "Đo theo công tơ xưởng sản xuất"
+        actualAmount: processingCostEp,
+        targetAmount: Math.round(totalCrudeOilKgProduced * 1400),
+        unitRate: totalCrudeOilKgProduced > 0 ? Math.round(processingCostEp / totalCrudeOilKgProduced) : 0,
+        targetUnitRate: 1400,
+        description: "Hóa đơn chi phí công đoạn EP (process_stage = EP) chưa gồm VAT",
+        note: `${epVoucherCount} chứng từ công đoạn Ép thực tế`
       },
       {
         id: "3",
-        code: "CP_FILTER",
-        name: "Màng lọc & Vật tư tiêu hao ép/lọc",
+        code: "CP_LOC",
+        name: "Chi phí Công đoạn Lọc (Màng lọc & Vật tư tiêu hao)",
         category: "PROCESSING",
-        actualAmount: Math.round(effectiveProcessingCost * 0.25),
-        targetAmount: Math.round(totalCrudeOilKgProduced * 450),
-        unitRate: totalCrudeOilKgProduced > 0 ? Math.round((effectiveProcessingCost * 0.25) / totalCrudeOilKgProduced) : 450,
+        actualAmount: processingCostLoc,
+        targetAmount: Math.round(totalCrudeOilKgProduced * 500),
+        unitRate: totalCrudeOilKgProduced > 0 ? Math.round(processingCostLoc / totalCrudeOilKgProduced) : 0,
         targetUnitRate: 500,
-        description: "Túi lọc PP, vải lọc khung bản, hóa chất tẩy rửa",
-        note: "Thay túi lọc định kỳ sau mỗi 5 tấn dầu"
+        description: "Hóa đơn chi phí công đoạn LOC (process_stage = LOC) chưa gồm VAT",
+        note: `${locVoucherCount} chứng từ công đoạn Lọc thực tế`
       },
-      {
-        id: "4",
-        code: "CP_MAINT",
-        name: "Bảo dưỡng & Sửa chữa máy ép",
-        category: "PROCESSING",
-        actualAmount: Math.round(effectiveProcessingCost * 0.20),
-        targetAmount: Math.round(totalCrudeOilKgProduced * 350),
-        unitRate: totalCrudeOilKgProduced > 0 ? Math.round((effectiveProcessingCost * 0.20) / totalCrudeOilKgProduced) : 350,
-        targetUnitRate: 400,
-        description: "Hàn đắp trục vít ép, mài dao băm vỏ, mỡ bôi trơn máy",
-        note: "Bảo trì định kỳ hàng tháng"
-      },
+      ...(processingCostOther > 0
+        ? [
+            {
+              id: "4",
+              code: "CP_PROC_OTHER",
+              name: "Chi phí Chế biến khác & Đóng phuy",
+              category: "PROCESSING",
+              actualAmount: processingCostOther,
+              targetAmount: Math.round(totalCrudeOilKgProduced * 200),
+              unitRate:
+                totalCrudeOilKgProduced > 0
+                  ? Math.round(processingCostOther / totalCrudeOilKgProduced)
+                  : 0,
+              targetUnitRate: 200,
+              description: "Chi phí chế biến khác chưa gắn EP/LOC",
+              note: "Hạch toán thực tế từ hóa đơn đầu vào"
+            }
+          ]
+        : []),
       {
         id: "5",
         code: "CP_OVERHEAD",
-        name: "Chi phí Vận hành chung & Thuê xưởng",
+        name: "Chi phí Vận hành chung & Quản lý xưởng",
         category: "OVERHEAD",
-        actualAmount: effectiveOverheadCost,
-        targetAmount: Math.round(totalCrudeOilKgProduced * 500),
-        unitRate: totalCrudeOilKgProduced > 0 ? Math.round(effectiveOverheadCost / totalCrudeOilKgProduced) : 500,
+        actualAmount: overheadCost,
+        targetAmount: Math.round(totalCrudeOilKgProduced * 550),
+        unitRate: totalCrudeOilKgProduced > 0 ? Math.round(overheadCost / totalCrudeOilKgProduced) : 0,
         targetUnitRate: 550,
-        description: "Thuê mặt bằng xưởng ép, nước, quản lý và khấu hao",
-        note: "Phân bổ đều theo sản lượng lít dầu xuất kỳ"
+        description: "Chi phí quản lý xưởng, thuê mặt bằng, điện nước chung (OVERHEAD)",
+        note: `${overheadVoucherCount} chứng từ chi phí chung thực tế`
       },
       {
         id: "6",
         code: "CP_BYPRODUCT",
-        name: "Giảm trừ: Doanh thu bán cám dừa (thành phẩm)",
+        name: "Giảm trừ: Doanh thu bán Cám dừa thực tế (HDB)",
         category: "CREDIT_REDUCTION",
-        actualAmount: -effectiveByproductRecovery,
-        targetAmount: -Math.round(totalByproductKgProduced * 1200),
-        unitRate: totalCrudeOilKgProduced > 0 ? -Math.round(effectiveByproductRecovery / totalCrudeOilKgProduced) : -1700,
+        actualAmount: -byproductSalesRevenue,
+        targetAmount: -Math.round(totalCrudeOilKgProduced * 1600),
+        unitRate:
+          totalCrudeOilKgProduced > 0
+            ? -Math.round(byproductSalesRevenue / totalCrudeOilKgProduced)
+            : 0,
         targetUnitRate: -1600,
-        description: "Thu hồi cám dừa thành phẩm (cám nâu, cám trắng, cám nguyên) bán cho trại thức ăn gia súc & phân bón",
-        note: `Giá bán ~1,200 - 1,800 đ/kg (${totalByproductKgProduced.toLocaleString("vi-VN")} kg)`
+        description: "Doanh thu thực tế xuất bán Cám nâu / Cám trắng / Cám nguyên (HDB)",
+        note: `${byproductVoucherCount} hóa đơn bán cám • ${byproductKgSold.toLocaleString("vi-VN")} kg đã xuất bán`
       }
     ];
 
+    // 3. Báo cáo Kết quả Kinh doanh (P&L)
+    const assets = rawAssets.map((a) => this.mapFixedAssetItem(a));
+    const monthlyDepreciation = assets.reduce((sum, a) => sum + a.monthlyDepreciation, 0);
+    const depreciationMonths =
+      periodKey === "ALL" ? Math.max(1, distinctMonths.size) : Math.max(1, monthsCount);
+    const periodDepreciation = Math.round(monthlyDepreciation * depreciationMonths);
+
+    const totalRevenue = crudeOilRevenue + filteredOilRevenue + byproductSalesRevenue;
+    const totalOperatingCost = rawMaterialCost + totalProcessingCost + overheadCost;
+    const grossProfit = totalRevenue - rawMaterialCost - totalProcessingCost;
+    const ebitda = totalRevenue - totalOperatingCost;
+    const ebt = ebitda - periodDepreciation;
+    const netMarginPct = totalRevenue > 0 ? Number(((ebt / totalRevenue) * 100).toFixed(2)) : 0;
+
     return {
+      period: periodKey,
       kpis: {
         totalNetCost: totalNetProductionCost,
         totalCrudeOilKg: totalCrudeOilKgProduced,
@@ -3076,15 +3491,51 @@ export class WorkitService {
         targetUnitCost,
         unitCostVariance,
         varianceStatus,
-        rawMaterialCostTotal: effectiveRawCost,
-        processingCostTotal: effectiveProcessingCost,
-        overheadCostTotal: effectiveOverheadCost,
-        byproductRecoveryTotal: effectiveByproductRecovery,
+        rawMaterialCostTotal: rawMaterialCost,
+        processingCostTotal: totalProcessingCost,
+        overheadCostTotal: overheadCost,
+        byproductRecoveryTotal: byproductSalesRevenue,
         oilYieldRateAvg: avgYieldRate,
         batchCount: batches.length
       },
       costElements,
-      recentBatches: batches.slice(0, 10).map((b) => ({
+      pnl: {
+        crudeOilRevenue,
+        crudeOilKgSold,
+        filteredOilRevenue,
+        filteredOilKgSold,
+        byproductRevenue: byproductSalesRevenue,
+        byproductKgSold,
+        totalRevenue,
+        rawMaterialCost,
+        processingCostEp,
+        processingCostLoc,
+        processingCostOther,
+        processingCostTotal: totalProcessingCost,
+        overheadCost,
+        totalOperatingCost,
+        grossProfit,
+        ebitda,
+        monthlyDepreciation,
+        depreciationMonths,
+        periodDepreciation,
+        ebt,
+        netMarginPct
+      },
+      vatSummary: {
+        outputVatSubtotal,
+        outputVatTotal,
+        outputVatCount,
+        inputVatSubtotal,
+        inputVatTotal,
+        inputVatEligible,
+        inputVatPendingUnc,
+        inputVatCount,
+        inputVatPendingCount,
+        netVatPayable: outputVatTotal - inputVatEligible,
+        inputVatPendingList
+      },
+      recentBatches: batches.slice(0, 15).map((b) => ({
         id: b.id,
         batchCode: b.batchCode,
         batchDate: b.batchDate.toISOString().slice(0, 10),
@@ -3101,16 +3552,17 @@ export class WorkitService {
     };
   }
 
-  async exportCostReportPackage() {
-    const summary = await this.getCostAccountingSummary();
+  async exportCostReportPackage(period?: string) {
+    const summary = await this.getCostAccountingSummary(period);
     const purchasing = await this.listPurchasingInvoices();
     const sales = await this.listSalesInvoices();
     const suppliers = await this.getSupplierYieldPerformance();
 
     return {
       exportTimestamp: new Date().toISOString(),
+      period: summary.period,
       workshop: {
-        name: "Xưởng Thu mua & Ép Dầu dừa Bến Tre",
+        name: "CÔNG TY TNHH PHÚ HẢI OIL",
         taxCode: "0318999888",
         address: "Cụm Công nghiệp Long Định, Châu Thành, Bến Tre",
         manager: "Nguyễn Văn Đạt - Quản đốc Xưởng",
@@ -3118,6 +3570,8 @@ export class WorkitService {
       },
       summary: summary.kpis,
       costElements: summary.costElements,
+      pnl: summary.pnl,
+      vatSummary: summary.vatSummary,
       productionBatches: summary.recentBatches,
       supplierRankings: suppliers,
       purchasingInvoices: purchasing,

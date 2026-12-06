@@ -1008,10 +1008,16 @@ export default function PurchasingScreen() {
       <div className="workspace">
         {/* Breadcrumb & Period Filter */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-          <div className="breadcrumb" style={{ margin: 0 }}>
-            <span>Trang chủ</span>
+          <div className="breadcrumb" style={{ margin: 0, alignItems: "center" }}>
+            <a className="breadcrumb-link" href="/dashboard">Trang chủ</a>
             <span>/</span>
-            <span>Hóa đơn Vào &amp; Thu mua</span>
+            <strong style={{ color: "var(--ink)" }}>Hóa đơn Vào &amp; Thu mua</strong>
+            <span style={{ color: "var(--muted)" }}>/ Thu Mua Cơm Dừa &amp; Hóa Đơn Chi Phí</span>
+            <HelpTooltip
+              align="left"
+              title="Nghiệp vụ Đầu vào & Thu mua"
+              text="Nhập nhanh phiếu cân thu mua cơm dừa từ thương lái (không VAT — bảng kê 01/TNDN) và hóa đơn chi phí có VAT (điện, màng lọc, bảo trì, bao bì). Hệ thống tự động phân loại chi phí, chống nhập trùng và liên kết công nợ TK 331."
+            />
           </div>
 
           <PeriodFilter
@@ -1023,30 +1029,8 @@ export default function PurchasingScreen() {
           />
         </div>
 
-        {/* Hero Section */}
-        <section className="hero-panel">
-          <div>
-            <div className="eyebrow">XƯỞNG ÉP DẦU DỪA</div>
-            <h2 className="hero-title" style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 0 }}>
-              <span>Hóa đơn Đầu vào &amp; Thu mua cơm dừa</span>
-              <HelpTooltip
-                align="left"
-                size={18}
-                title="Nghiệp vụ Đầu vào & Thu mua"
-                text="Nhập nhanh phiếu cân thu mua cơm dừa từ thương lái (không VAT — bảng kê 01/TNDN) và hóa đơn chi phí có VAT (điện, màng lọc, bảo trì, bao bì). Hệ thống tự động phân loại chi phí, chống nhập trùng và liên kết công nợ TK 331."
-              />
-            </h2>
-          </div>
-          <div className="sync-panel" style={{ background: "#134e4a" }}>
-            <strong style={{ color: "#34d399" }}>{filteredInvoices.length} chứng từ</strong>
-            <span>
-              Đã ghi nhận {totalRawWeightTons.toFixed(1)} tấn cơm dừa nguyên liệu trong kỳ ({period}).
-            </span>
-          </div>
-        </section>
-
-        {/* KPI Grid */}
-        <div className="kpi-grid">
+        {/* KPI Grid (Chuẩn Canonical — không hero banner thừa) */}
+        <div className="kpi-grid" style={{ marginTop: 14 }}>
           <article className="kpi-card">
             <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
               Tổng chi phí &amp; Thu mua
@@ -1056,6 +1040,7 @@ export default function PurchasingScreen() {
               />
             </div>
             <div className="kpi-value" style={{ color: "#15936b" }}>{currency.format(totalAmount)}</div>
+            <div className="kpi-delta">{filteredInvoices.length} chứng từ trong kỳ ({period})</div>
           </article>
           <article className="kpi-card">
             <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
@@ -1380,7 +1365,7 @@ export default function PurchasingScreen() {
                                   height: 38,
                                   padding: "0 10px",
                                   borderRadius: 6,
-                                  background: "#059669",
+                                  background: "var(--brand)",
                                   color: "#ffffff",
                                   fontSize: 12,
                                   fontWeight: 700,
@@ -2266,7 +2251,7 @@ export default function PurchasingScreen() {
                                   gap: 3,
                                   padding: "2px 8px",
                                   borderRadius: 6,
-                                  background: "#059669",
+                                  background: "var(--brand)",
                                   color: "#ffffff",
                                   fontSize: 11,
                                   fontWeight: 700,

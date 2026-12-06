@@ -376,7 +376,7 @@ export default function MasterDataScreen() {
                                     gap: 4,
                                     padding: "5px 10px",
                                     borderRadius: 6,
-                                    background: "#059669",
+                                    background: "var(--brand)",
                                     color: "#ffffff",
                                     fontSize: 12,
                                     fontWeight: 700,

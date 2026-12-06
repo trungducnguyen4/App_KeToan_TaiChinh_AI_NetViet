@@ -8,13 +8,13 @@ export class CostAccountingController {
 
   @Get("summary")
   @Roles("admin", "accountant", "warehouse")
-  getSummary() {
-    return this.workit.getCostAccountingSummary();
+  getSummary(@Query("period") period?: string) {
+    return this.workit.getCostAccountingSummary(period);
   }
 
   @Get("export-package")
   @Roles("admin", "accountant")
-  getExportPackage() {
-    return this.workit.exportCostReportPackage();
+  getExportPackage(@Query("period") period?: string) {
+    return this.workit.exportCostReportPackage(period);
   }
 }

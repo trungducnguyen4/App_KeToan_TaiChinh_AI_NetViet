@@ -965,7 +965,7 @@ export default function CapitalInvestmentScreen() {
                                     style={{
                                       padding: "4px 8px",
                                       fontSize: "11px",
-                                      background: "#059669",
+                                      background: "var(--brand)",
                                       color: "#ffffff",
                                       border: "none",
                                       borderRadius: "4px",
