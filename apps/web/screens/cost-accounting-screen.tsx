@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
 import { HelpTooltip } from "../components/help-tooltip";
+import { PeriodFilter, PeriodFilterValue } from "../components/period-filter";
 import { fetchApi } from "../lib/api";
 
 type CostKpis = {
@@ -53,6 +54,7 @@ type ProductionBatchSummary = {
 
 export default function CostAccountingScreen() {
   const [activeTab, setActiveTab] = useState<"detail" | "batches" | "export">("detail");
+  const [period, setPeriod] = useState<PeriodFilterValue>("3M");
   const [kpis, setKpis] = useState<CostKpis | null>(null);
   const [costElements, setCostElements] = useState<CostElement[]>([]);
   const [batches, setBatches] = useState<ProductionBatchSummary[]>([]);
@@ -125,154 +127,143 @@ export default function CostAccountingScreen() {
   return (
     <AppShell activeModule="accounting">
       <div className="workspace">
-        {/* Breadcrumb */}
-        <div className="breadcrumb">
-          <a className="breadcrumb-link" href="/">Trang chủ</a>
-          <span>/</span>
-          <a className="breadcrumb-link" href="/modules/accounting">Tổng hợp Chi phí & Báo cáo</a>
-          <span>/</span>
-          <span>Tính Giá thành Dầu dừa</span>
+        {/* Breadcrumb & Period Filter (Chuẩn Canonical purchasing-screen) */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <div className="breadcrumb" style={{ margin: 0 }}>
+            <a className="breadcrumb-link" href="/dashboard">Trang chủ</a>
+            <span>/</span>
+            <span>Tổng hợp Chi phí &amp; Tính Giá thành</span>
+          </div>
+          <PeriodFilter value={period} onChange={setPeriod} />
         </div>
 
-        {/* Compact KPI Banner - 80px high-density according to erp-ux-ui skill */}
-        <div className="kpi-row-compact">
-          <div className="kpi-card-compact" style={{ borderLeft: "4px solid #15936b" }}>
-            <span className="kpi-label" style={{ display: "inline-flex", alignItems: "center" }}>
+        {/* 4 Canonical KPI Cards (Đồng bộ 100% với purchasing-screen) */}
+        <div className="kpi-grid" style={{ marginTop: 14, marginBottom: 18 }}>
+          <article className="kpi-card">
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
               Giá thành 1 kg dầu thô
               <HelpTooltip
                 align="left"
-                text="Công thức: (CP Nguyên liệu + CP Chế biến + CP Quản lý − Giá trị thu hồi cám dừa) / Tổng kg dầu thô thu hồi."
+                title="Công thức Giá thành Thời gian thực"
+                text="(CP Cơm dừa thu mua + Điện, Màng lọc, Bảo trì ép/lọc + CP Quản lý xưởng − Thu hồi bán Cám dừa) ÷ Tổng kg Dầu dừa."
               />
-            </span>
-            <span className="kpi-value text-right" style={{ color: "#15936b" }}>
+            </div>
+            <div className="kpi-value tabular-nums" style={{ color: "#15936b" }}>
               {kpis ? `${kpis.unitCostPerKg.toLocaleString("vi-VN")} đ` : "..."}
-            </span>
-            <span className="kpi-sub">
-              {kpis && kpis.unitCostVariance <= 0 ? (
-                <span style={{ color: "#15936b", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 3 }}>
-                  <AppIcon name="ArrowDown" size={13} />
-                  {Math.abs(kpis.unitCostVariance).toLocaleString("vi-VN")} đ (Dưới định mức)
-                </span>
-              ) : (
-                <span style={{ color: "#d94b35", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 3 }}>
-                  <AppIcon name="ArrowUp" size={13} />
-                  {kpis?.unitCostVariance.toLocaleString("vi-VN")} đ (Vượt định mức)
-                </span>
-              )}
-            </span>
-          </div>
+            </div>
+            <div className="kpi-delta tabular-nums">
+              {kpis ? `~${kpis.unitCostPerLiter.toLocaleString("vi-VN")} đ/Lít` : ""}
+              {kpis && kpis.unitCostVariance <= 0
+                ? ` • Dưới định mức ${Math.abs(kpis.unitCostVariance).toLocaleString("vi-VN")} đ`
+                : kpis
+                  ? ` • Vượt định mức ${kpis.unitCostVariance.toLocaleString("vi-VN")} đ`
+                  : ""}
+            </div>
+          </article>
 
-          <div className="kpi-card-compact" style={{ borderLeft: "4px solid #0d9488" }}>
-            <span className="kpi-label">Giá thành 1 lít dầu</span>
-            <span className="kpi-value text-right" style={{ color: "#0d9488" }}>
-              {kpis ? `${kpis.unitCostPerLiter.toLocaleString("vi-VN")} đ` : "..."}
-            </span>
-            <span className="kpi-sub">Tỷ trọng: 0.915 kg / 1 Lít</span>
-          </div>
-
-          <div className="kpi-card-compact" style={{ borderLeft: "4px solid #0f7bbf" }}>
-            <span className="kpi-label" style={{ display: "inline-flex", alignItems: "center" }}>
+          <article className="kpi-card">
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
               Tổng CP sản xuất kỳ
-              <HelpTooltip
-                text="Tổng chi phí sản xuất ròng (TK 154) sau khi đã giảm trừ doanh thu thu hồi phụ phẩm cám dừa."
-              />
-            </span>
-            <span className="kpi-value text-right">
+              <HelpTooltip text="Tổng chi phí sản xuất ròng (TK 154) sau khi đã giảm trừ doanh thu thu hồi phụ phẩm cám dừa." />
+            </div>
+            <div className="kpi-value tabular-nums" style={{ color: "#0f172a" }}>
               {kpis ? `${(kpis.totalNetCost / 1000000).toFixed(1)} Tr` : "..."}
-            </span>
-            <span className="kpi-sub">Đã trừ {kpis ? (kpis.byproductRecoveryTotal / 1000000).toFixed(1) : 0} Tr cám dừa</span>
-          </div>
+            </div>
+            <div className="kpi-delta tabular-nums">
+              Đã trừ {kpis ? (kpis.byproductRecoveryTotal / 1000000).toFixed(1) : 0} Tr thu hồi cám dừa
+            </div>
+          </article>
 
-          <div className="kpi-card-compact" style={{ borderLeft: "4px solid #15936b" }}>
-            <span className="kpi-label">Sản lượng dầu lọc được</span>
-            <span className="kpi-value text-right" style={{ color: "#15936b" }}>
+          <article className="kpi-card">
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Sản lượng dầu thu hồi
+              <HelpTooltip text="Tổng khối lượng dầu dừa thô & lọc thu hồi từ các mẻ ép trong kỳ (tỷ trọng chuẩn 0,915 kg/Lít)." />
+            </div>
+            <div className="kpi-value tabular-nums" style={{ color: "#0f7bbf" }}>
               {kpis ? `${kpis.totalCrudeOilKg.toLocaleString("vi-VN")} kg` : "..."}
-            </span>
-            <span className="kpi-sub">
-              ~{kpis ? Math.round(kpis.totalCrudeOilLiters).toLocaleString("vi-VN") : 0} Lít thu hồi
-            </span>
-          </div>
+            </div>
+            <div className="kpi-delta tabular-nums">
+              ~{kpis ? Math.round(kpis.totalCrudeOilLiters).toLocaleString("vi-VN") : 0} Lít dầu dừa
+            </div>
+          </article>
 
-          <div className="kpi-card-compact" style={{ borderLeft: "4px solid #5967d8" }}>
-            <span className="kpi-label">Tỷ lệ thu hồi dầu thô</span>
-            <span className="kpi-value text-right" style={{ color: "#5967d8" }}>
+          <article className="kpi-card">
+            <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+              Tỷ lệ thu hồi dầu thô
+              <HelpTooltip
+                align="right"
+                text="Tỷ lệ % dầu dừa thô thu hồi trên tổng khối lượng cơm dừa nguyên liệu đưa vào ép (định mức chuẩn xưởng: 20% – 23%)."
+              />
+            </div>
+            <div className="kpi-value tabular-nums" style={{ color: "#16a34a" }}>
               {kpis ? `${kpis.oilYieldRateAvg}%` : "..."}
-            </span>
-            <span className="kpi-sub">Định mức chuẩn: 20 - 23%</span>
-          </div>
+            </div>
+            <div className="kpi-delta">Định mức chuẩn: 20 – 23%</div>
+          </article>
         </div>
 
-        {/* Tab Navigation */}
-        <div style={{ display: "flex", gap: 10, borderBottom: "1px solid var(--line)", marginBottom: 16 }}>
-          <button
-            type="button"
-            className={`button ${activeTab === "detail" ? "primary" : ""}`}
-            style={{ borderRadius: "6px 6px 0 0", borderBottom: activeTab === "detail" ? "2px solid #15936b" : "none", display: "inline-flex", alignItems: "center", gap: 6 }}
-            onClick={() => setActiveTab("detail")}
-          >
-            <AppIcon name="BarChart3" size={16} />
-            Bảng tính Giá thành Chi tiết (Target vs Actual)
-          </button>
-          <button
-            type="button"
-            className={`button ${activeTab === "batches" ? "primary" : ""}`}
-            style={{ borderRadius: "6px 6px 0 0", borderBottom: activeTab === "batches" ? "2px solid #15936b" : "none", display: "inline-flex", alignItems: "center", gap: 6 }}
-            onClick={() => setActiveTab("batches")}
-          >
-            <AppIcon name="Cog" size={16} />
-            Chi phí theo Mẻ Ép & Chi phí Kỳ
-          </button>
-          <button
-            type="button"
-            className={`button ${activeTab === "export" ? "primary" : ""}`}
-            style={{ borderRadius: "6px 6px 0 0", borderBottom: activeTab === "export" ? "2px solid #15936b" : "none", display: "inline-flex", alignItems: "center", gap: 6 }}
-            onClick={() => setActiveTab("export")}
-          >
-            <AppIcon name="Package" size={16} />
-            Đóng gói Báo cáo & Xuất file (Export Package)
-          </button>
-        </div>
+        {/* Canonical Panel Header + Segmented Mode Switcher */}
+        <section className="panel" style={{ marginBottom: 16 }}>
+          <div className="subsection" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 0, paddingBottom: 0, borderBottom: "none" }}>
+            <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+              <AppIcon name="Calculator" size={18} style={{ color: "var(--brand)" }} />
+              {activeTab === "detail"
+                ? "Cấu thành Giá thành Đơn vị (Target vs Actual)"
+                : activeTab === "batches"
+                  ? "Chi phí theo Mẻ Ép & Chi phí Kỳ"
+                  : "Đóng gói Báo cáo & Xuất file (Export Package)"}
+              <HelpTooltip
+                align="left"
+                title="Công thức Giá thành 1 kg Dầu dừa"
+                text="Giá thành = (CP Cơm dừa thu mua + Điện, Màng lọc, Bảo trì ép/lọc + CP Quản lý xưởng − Thu hồi bán Cám dừa) ÷ Tổng kg Dầu dừa."
+              />
+            </h3>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 6, background: "#f1f5f9", padding: 4, borderRadius: 8 }}>
+                <button
+                  type="button"
+                  className={`button ${activeTab === "detail" ? "primary" : ""}`}
+                  style={{ fontSize: 13, padding: "6px 12px", border: activeTab === "detail" ? undefined : "1px solid transparent", background: activeTab === "detail" ? undefined : "transparent" }}
+                  onClick={() => setActiveTab("detail")}
+                >
+                  <AppIcon name="BarChart3" size={14} />
+                  Bảng tính Giá thành
+                </button>
+                <button
+                  type="button"
+                  className={`button ${activeTab === "batches" ? "primary" : ""}`}
+                  style={{ fontSize: 13, padding: "6px 12px", border: activeTab === "batches" ? undefined : "1px solid transparent", background: activeTab === "batches" ? undefined : "transparent" }}
+                  onClick={() => setActiveTab("batches")}
+                >
+                  <AppIcon name="Cog" size={14} />
+                  Theo Mẻ &amp; Kỳ
+                </button>
+                <button
+                  type="button"
+                  className={`button ${activeTab === "export" ? "primary" : ""}`}
+                  style={{ fontSize: 13, padding: "6px 12px", border: activeTab === "export" ? undefined : "1px solid transparent", background: activeTab === "export" ? undefined : "transparent" }}
+                  onClick={() => setActiveTab("export")}
+                >
+                  <AppIcon name="Package" size={14} />
+                  Đóng gói Báo cáo
+                </button>
+              </div>
+              {activeTab === "detail" && (
+                <button type="button" className="button" onClick={exportCostSheetCsv} style={{ fontSize: 13 }}>
+                  <AppIcon name="Download" size={14} />
+                  Xuất CSV
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
 
         {/* TAB 1: Bảng tính Giá thành Chi tiết */}
         {activeTab === "detail" && (
           <div style={{ display: "grid", gap: 16 }}>
-            {/* Formula banner */}
-            <div
-              style={{
-                background: "#f0fdf4",
-                border: "1px solid #bbf7d0",
-                borderRadius: 8,
-                padding: "12px 18px",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center"
-              }}
-            >
-              <div>
-                <strong style={{ color: "#166534", fontSize: 13, textTransform: "uppercase", letterSpacing: "0.04em", display: "flex", alignItems: "center", gap: 6 }}>
-                  <AppIcon name="Calculator" size={16} />
-                  Công thức Giá thành 1 kg Dầu Dừa Thô Thời Gian Thực
-                </strong>
-                <p style={{ margin: "4px 0 0", color: "#14532d", fontSize: 13 }}>
-                  Giá thành = (CP Cơm dừa thu mua + Điện, Màng lọc, Bảo trì ép/lọc + CP Quản lý xưởng - Thu hồi bán Cám dừa) ÷ Tổng kg Dầu dừa
-                </p>
-              </div>
-              <button
-                type="button"
-                className="button"
-                style={{ background: "#ffffff", borderColor: "#15936b", color: "#15936b" }}
-                onClick={exportCostSheetCsv}
-              >
-                <AppIcon name="FileText" />
-                Xuất Bảng tính (CSV)
-              </button>
-            </div>
-
             {/* Table of cost elements */}
-            <div className="table-card">
-              <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--line)", background: "#f8faf9" }}>
-                <strong style={{ fontSize: 13, color: "var(--ink)" }}>CẤU THÀNH CHI PHÍ GIÁ THÀNH ĐƠN VỊ (TARGET VS ACTUAL)</strong>
-              </div>
+            <section className="panel" style={{ padding: 0, overflow: "hidden" }}>
               <div className="table-scroll">
                 <table className="data-table compact tabular-nums" style={{ width: "100%" }}>
                   <thead>
@@ -380,7 +371,7 @@ export default function CostAccountingScreen() {
                   </tfoot>
                 </table>
               </div>
-            </div>
+            </section>
           </div>
         )}
 
