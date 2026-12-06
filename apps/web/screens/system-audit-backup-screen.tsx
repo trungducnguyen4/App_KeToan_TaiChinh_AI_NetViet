@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { fetchApi, postApi } from "../lib/api";
 import { getAccessToken } from "../lib/supabase";
 
@@ -423,25 +424,39 @@ export default function SystemAuditBackupScreen() {
           {/* Summary KPI Strip */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
             <div className="kpi-card">
-              <div className="kpi-label">Tổng sự kiện khớp bộ lọc</div>
+              <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+                Tổng sự kiện khớp bộ lọc
+                <HelpTooltip
+                  align="left"
+                  text="Tổng số bản ghi nhật ký kiểm toán khớp điều kiện lọc, lưu trữ đầy đủ dữ liệu thay đổi Trước/Sau (Before/After JSON)."
+                />
+              </div>
               <div className="kpi-value tabular-nums" style={{ color: "#0f172a", marginTop: 4 }}>
                 {(auditData?.pagination.total ?? 0).toLocaleString("vi-VN")}
               </div>
-              <div className="kpi-delta" style={{ color: "#64748b" }}>Lưu trữ đầy đủ lịch sử thay đổi (Before/After)</div>
             </div>
             <div className="kpi-card">
-              <div className="kpi-label">Thao tác ghi nhận hôm nay</div>
+              <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+                Thao tác ghi nhận hôm nay
+                <HelpTooltip
+                  text="Số thao tác tạo mới, chỉnh sửa, xóa, thanh toán hoặc sao lưu được hệ thống tự động ghi nhận theo thời gian thực trong ngày."
+                />
+              </div>
               <div className="kpi-value tabular-nums" style={{ color: "#0f172a", marginTop: 4 }}>
                 {(auditData?.summary.todayCount ?? 0).toLocaleString("vi-VN")}
               </div>
-              <div className="kpi-delta" style={{ color: "#64748b" }}>Tự động ghi nhận theo thời gian thực</div>
             </div>
             <div className="kpi-card">
-              <div className="kpi-label">Phân hệ / Bảng được giám sát</div>
+              <div className="kpi-label" style={{ display: "flex", alignItems: "center" }}>
+                Phân hệ / Bảng được giám sát
+                <HelpTooltip
+                  align="right"
+                  text="Số phân hệ nghiệp vụ đang được theo dõi vết kiểm toán (Chứng từ, Thương lái, Tài sản cố định, Sao lưu/Khôi phục)."
+                />
+              </div>
               <div className="kpi-value tabular-nums" style={{ color: "#0f172a", marginTop: 4 }}>
                 {auditData?.summary.entityNames.length ?? 0}
               </div>
-              <div className="kpi-delta" style={{ color: "#64748b" }}>Chứng từ, Thương lái, Tài sản, Backup</div>
             </div>
           </div>
 

@@ -184,6 +184,7 @@ export interface TraderSupplierItem {
   address?: string;
   vehiclePlate?: string;
   taxCode?: string;
+  idCardNo?: string;
   status: string;
   transactionCount: number;
   totalRawKg: number;
@@ -221,6 +222,11 @@ export interface PurchasingInvoiceItem {
   supplierName: string;
   supplierCode?: string;
   taxCode?: string;
+  counterpartyAddress?: string;
+  counterpartyIdNo?: string;
+  paymentMethodLabel?: string;
+  taxAuthorityCode?: string;
+  vatRateLabel?: string;
   invoiceSeries?: string;
   invoiceTemplate?: string;
   costCategory: CostCategory;

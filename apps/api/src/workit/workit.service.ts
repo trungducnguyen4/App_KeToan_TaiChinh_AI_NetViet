@@ -83,6 +83,7 @@ export class WorkitService {
           address: s.address || undefined,
           vehiclePlate: s.short_name || undefined,
           taxCode: s.taxCode || undefined,
+          idCardNo: s.id_card_no || undefined,
           status: s.status,
           transactionCount: st.count,
           totalRawKg: st.rawKg,
@@ -292,15 +293,20 @@ export class WorkitService {
 
   private resolveTaxComplianceStatus(
     voucherType: string,
-    linkedInvoice?: { voucherType: string; doc_type: string | null }
+    linkedInvoice?: { voucherType: string; doc_type: string | null; total_credit?: any; total_debit?: any }
   ): "COMPLIANT_NON_CASH" | "WARNING_CASH_ON_VAT" | "VALID_SLIP_PAYMENT" | "STANDALONE" {
     if (!linkedInvoice) return "STANDALONE";
     const isVatInput = linkedInvoice.voucherType === "HDM" || linkedInvoice.doc_type === "VAT_INVOICE";
-    if (linkedInvoice.voucherType === "HDM" && voucherType === "PC") {
+    const invoiceTotal = Number(linkedInvoice.total_credit || linkedInvoice.total_debit || 0);
+    // Điều 26 NĐ 181/2025/NĐ-CP (hiệu lực 01/07/2025): HĐ VAT đầu vào >= 5.000.000đ bắt buộc thanh toán không dùng tiền mặt
+    if (linkedInvoice.voucherType === "HDM" && voucherType === "PC" && invoiceTotal >= 5_000_000) {
       return "WARNING_CASH_ON_VAT";
     }
     if (isVatInput && (voucherType === "BN" || voucherType === "BC")) {
       return "COMPLIANT_NON_CASH";
+    }
+    if (linkedInvoice.voucherType === "HDM" && voucherType === "PC" && invoiceTotal < 5_000_000) {
+      return "VALID_SLIP_PAYMENT";
     }
     if (linkedInvoice.voucherType === "PNK" || linkedInvoice.voucherType === "HDB") {
       return "VALID_SLIP_PAYMENT";
@@ -484,7 +490,7 @@ export class WorkitService {
           totalAmount,
           paidAmount,
           remainingAmount,
-          requiresNonCashForTax: inv.voucherType === "HDM" && isVatInvoice,
+          requiresNonCashForTax: inv.voucherType === "HDM" && isVatInvoice && totalAmount >= 5_000_000,
           recommendedVoucherType: isSales
             ? isVatInvoice
               ? "BC"
@@ -856,9 +862,10 @@ export class WorkitService {
     let vatInputUnpaid = 0;
     for (const hdm of vatInputInvoices) {
       const pays = paymentsByRef.get(hdm.voucherNo) || [];
-      if (pays.some((p) => p.voucherType === "PC")) {
+      const hdmTotal = Number(hdm.total_credit || 0);
+      if (pays.some((p) => p.voucherType === "PC") && hdmTotal >= 5_000_000) {
         vatInputPaidByCashWarning += 1;
-      } else if (pays.some((p) => p.voucherType === "BN")) {
+      } else if (pays.some((p) => p.voucherType === "BN") || (pays.some((p) => p.voucherType === "PC") && hdmTotal < 5_000_000)) {
         vatInputPaidByBank += 1;
       } else {
         vatInputUnpaid += 1;
@@ -2008,6 +2015,11 @@ export class WorkitService {
         taxCode: v.tax_code || undefined,
         invoiceSeries: v.invoice_series || undefined,
         invoiceTemplate: v.invoice_template || undefined,
+        counterpartyAddress: v.counterparty_address || undefined,
+        counterpartyIdNo: v.counterparty_id_no || undefined,
+        paymentMethodLabel: v.payment_method_label || undefined,
+        taxAuthorityCode: v.tax_authority_code || undefined,
+        vatRateLabel: v.vat_rate_label || undefined,
         costCategory: (v.cost_category || "RAW_MATERIAL") as any,
         processStage: (v.process_stage || undefined) as any,
         allocationMode: (v.allocation_mode || "BATCH") as any,
@@ -2475,6 +2487,11 @@ export class WorkitService {
           invoice_template: input.invoiceTemplate || null,
           tax_code: input.taxCode || null,
           supplier_name: input.supplierName,
+          counterparty_address: input.counterpartyAddress || input.supplierAddress || null,
+          counterparty_id_no: input.counterpartyIdNo || null,
+          payment_method_label: input.paymentMethodLabel || (input.docType === "VAT_INVOICE" ? "CK" : "TM"),
+          tax_authority_code: input.taxAuthorityCode || null,
+          vat_rate_label: input.vatRateLabel || (input.docType === "VAT_INVOICE" ? `${input.vatRate ?? 8}%` : "KCT"),
           total_debit: input.totalAmount,
           total_credit: input.totalAmount,
           createdBy: context.user.id,
@@ -3223,6 +3240,11 @@ export class WorkitService {
         taxCode: v.tax_code || undefined,
         invoiceSeries: v.invoice_series || undefined,
         invoiceTemplate: v.invoice_template || undefined,
+        counterpartyAddress: v.counterparty_address || undefined,
+        counterpartyIdNo: v.counterparty_id_no || undefined,
+        paymentMethodLabel: v.payment_method_label || undefined,
+        taxAuthorityCode: v.tax_authority_code || undefined,
+        vatRateLabel: v.vat_rate_label || undefined,
         docType: (v.doc_type || "VAT_INVOICE") as "VAT_INVOICE" | "SALES_RECEIPT",
         productType,
         productName,
@@ -3321,9 +3343,14 @@ export class WorkitService {
           doc_type: input.docType,
           cost_category: input.productType,
           invoice_series: input.invoiceSeries || null,
-          invoice_template: input.invoiceTemplate || null,
+          invoice_template: input.invoiceTemplate || (input.docType === "VAT_INVOICE" ? "1" : "2"),
           tax_code: input.taxCode || null,
           supplier_name: input.customerName,
+          counterparty_address: input.counterpartyAddress || null,
+          counterparty_id_no: input.counterpartyIdNo || null,
+          payment_method_label: input.paymentMethodLabel || (input.docType === "VAT_INVOICE" ? "CK" : "TM/CK"),
+          tax_authority_code: input.taxAuthorityCode || null,
+          vat_rate_label: input.vatRateLabel || (input.docType === "VAT_INVOICE" ? `${input.vatRate ?? 8}%` : "KCT"),
           total_debit: input.totalAmount,
           total_credit: input.totalAmount,
           createdBy: context.user.id,
@@ -3989,6 +4016,11 @@ export type CreatePurchasingInvoiceInput = {
   supplierPhone?: string;
   supplierAddress?: string;
   taxCode?: string;
+  counterpartyAddress?: string;
+  counterpartyIdNo?: string;
+  paymentMethodLabel?: string;
+  taxAuthorityCode?: string;
+  vatRateLabel?: string;
   invoiceSeries?: string;
   invoiceTemplate?: string;
   costCategory: "RAW_MATERIAL" | "PROCESSING" | "OVERHEAD";
@@ -4060,6 +4092,11 @@ export type CreateSalesInvoiceInput = {
   customerName: string;
   customerCode?: string;
   taxCode?: string;
+  counterpartyAddress?: string;
+  counterpartyIdNo?: string;
+  paymentMethodLabel?: string;
+  taxAuthorityCode?: string;
+  vatRateLabel?: string;
   invoiceSeries?: string;
   invoiceTemplate?: string;
   productType: SalesProductType;

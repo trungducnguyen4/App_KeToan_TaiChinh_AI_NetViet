@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { PaybackCurveChart } from "../components/payback-curve-chart";
 import { FinancialWaterfallChart } from "../components/financial-waterfall-chart";
 import { FinancialForecastSimulator } from "../components/financial-forecast-simulator";
@@ -378,7 +379,7 @@ export default function CapitalInvestmentScreen() {
               {/* Thẻ 1: Tổng vốn CAPEX */}
               <article className="kpi-card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
-                  <div className="kpi-label" style={{ marginBottom: 0 }}>Tổng vốn CAPEX Máy móc &amp; Xưởng</div>
+                  <div className="kpi-label" style={{ marginBottom: 0, display: "flex", alignItems: "center" }}>Tổng vốn CAPEX Máy móc &amp; Xưởng<HelpTooltip align="left" text="Tổng nguyên giá đầu tư tài sản cố định ban đầu (máy ép, máy lọc, nhà xưởng, bồn chứa) làm cơ sở tính khấu hao và hoàn vốn." /></div>
                   <span style={{ fontSize: "11px", fontWeight: 600, color: "#334155", background: "#f1f5f9", padding: "2px 8px", borderRadius: "10px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", flexShrink: 0 }}>
                     Đã hoàn 105.7%
                   </span>
@@ -401,7 +402,7 @@ export default function CapitalInvestmentScreen() {
               {/* Thẻ 2: Tổng vốn Cổ đông Góp thực tế */}
               <article className="kpi-card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
-                  <div className="kpi-label" style={{ marginBottom: 0 }}>Tổng vốn Cổ đông Đã Góp Thực tế</div>
+                  <div className="kpi-label" style={{ marginBottom: 0, display: "flex", alignItems: "center" }}>Tổng vốn Cổ đông Đã Góp Thực tế<HelpTooltip text="Tổng số tiền cổ đông đã góp vào xưởng qua chứng từ góp vốn tiền mặt (GOP_VON) và chuyển khoản (BC_VON)." /></div>
                   <span style={{ fontSize: "11px", fontWeight: 600, color: "#334155", background: "#f1f5f9", padding: "2px 8px", borderRadius: "10px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", flexShrink: 0 }}>
                     Đã bù đắp 74.0%
                   </span>
@@ -424,7 +425,7 @@ export default function CapitalInvestmentScreen() {
               {/* Thẻ 3: Lợi nhuận ròng sau khấu hao */}
               <article className="kpi-card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
-                  <div className="kpi-label" style={{ marginBottom: 0 }}>Lợi nhuận ròng sau khấu hao (3T)</div>
+                  <div className="kpi-label" style={{ marginBottom: 0, display: "flex", alignItems: "center" }}>Lợi nhuận ròng sau khấu hao (3T)<HelpTooltip text="Lợi nhuận hoạt động (EBITDA) trừ khấu hao tài sản cố định tích lũy trong 3 tháng vận hành thực tế." /></div>
                   <span style={{ fontSize: "11px", fontWeight: 600, color: "#059669", background: "#ecfdf5", padding: "2px 8px", borderRadius: "10px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", flexShrink: 0 }}>
                     Biên ròng 42.5%
                   </span>
@@ -444,7 +445,7 @@ export default function CapitalInvestmentScreen() {
               {/* Thẻ 4: Thời gian hoàn vốn dự kiến */}
               <article className="kpi-card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
-                  <div className="kpi-label" style={{ marginBottom: 0 }}>Thời gian hoàn vốn dự kiến</div>
+                  <div className="kpi-label" style={{ marginBottom: 0, display: "flex", alignItems: "center" }}>Thời gian hoàn vốn dự kiến<HelpTooltip align="right" text="Số tháng ước tính để lợi nhuận ròng tích lũy bù đắp 100% tổng vốn đầu tư CAPEX ban đầu." /></div>
                   <span style={{ fontSize: "11px", fontWeight: 600, color: "#334155", background: "#f1f5f9", padding: "2px 8px", borderRadius: "10px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", flexShrink: 0 }}>
                     0.23 năm
                   </span>

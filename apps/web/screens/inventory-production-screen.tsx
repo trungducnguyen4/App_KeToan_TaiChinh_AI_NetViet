@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ProductionBatchRecord, SupplierYieldPerformance } from "@domain/types";
 import { AppShell } from "../components/app-shell";
 import { AppIcon } from "../components/icons";
+import { HelpTooltip } from "../components/help-tooltip";
 import { fetchApi, postApi } from "../lib/api";
 import { Pagination } from "../components/pagination";
 import { PeriodFilter, PeriodFilterValue, filterByPeriod } from "../components/period-filter";
@@ -241,10 +242,15 @@ export default function InventoryProductionScreen() {
         <section className="hero-panel">
           <div>
             <div className="eyebrow">CÔNG ĐOẠN SẢN XUẤT DẦU DỪA THÔ</div>
-            <h2 className="hero-title">Kho & Công đoạn Ép/Lọc Dầu dừa</h2>
-            <p className="hero-copy">
-              Ghi nhận sản lượng cơm dừa đưa vào máy ép, sản lượng dầu dừa thô thu được sau lọc, đo lường tỷ lệ thu hồi (% Yield) và xếp hạng chất lượng nguyên liệu theo từng thương lái.
-            </p>
+            <h2 className="hero-title" style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 0 }}>
+              <span>Kho &amp; Công đoạn Ép/Lọc Dầu dừa</span>
+              <HelpTooltip
+                align="left"
+                size={18}
+                title="Nghiệp vụ Sản xuất & Định mức"
+                text="Ghi nhận sản lượng cơm dừa đưa vào máy ép, dầu dừa thô thu được sau lọc, đo lường tỷ lệ thu hồi (% Yield) và xếp hạng chất lượng nguyên liệu theo từng thương lái."
+              />
+            </h2>
           </div>
           <div className="sync-panel" style={{ background: "#0f766e" }}>
             <strong style={{ color: "#a7f3d0" }}>{avgYieldRate}% Thu hồi</strong>
