@@ -507,15 +507,21 @@ export default function CashHubScreen() {
 
           <form onSubmit={handleSubmit}>
             <div className="form-grid">
-              {/* Row 1: Voucher No | Date | Sync from Unpaid Invoice (span-6) */}
+              {/* Row 1: Voucher No (Read-only auto-numbered) | Date | Sync from Unpaid Invoice (span-6) */}
               <label className="form-field span-3">
-                <span>Số chứng từ *</span>
+                <span style={{ display: "flex", alignItems: "center" }}>
+                  Số chứng từ *
+                  <HelpTooltip
+                    align="left"
+                    text="Số chứng từ tự động cấp theo loại phiếu (BN/PC/BC/PT) và không cho sửa tay để tránh sai tiền tố hoặc trùng số."
+                  />
+                </span>
                 <input
                   className="field"
                   required
+                  readOnly
                   value={form.voucherNo}
-                  onChange={(e) => setForm((p) => ({ ...p, voucherNo: e.target.value }))}
-                  placeholder="VD: BN-202612-001"
+                  style={{ background: "#f8fafc", color: "#475569", fontFamily: "var(--font-mono)", fontWeight: 600, cursor: "not-allowed" }}
                 />
               </label>
 
@@ -585,15 +591,22 @@ export default function CashHubScreen() {
                 </div>
               )}
 
-              {/* Row 2: Counterparty | Tax Code | Cash Book / Bank Account | Accounts */}
+              {/* Row 2: Counterparty (readOnly when synced from invoice) | Tax Code (readOnly when synced) | Cash Book / Bank Account */}
               <label className="form-field span-6">
-                <span>Tên Đối tượng (NCC / Thương lái / Khách hàng) *</span>
+                <span style={{ display: "flex", alignItems: "center" }}>
+                  Tên Đối tượng (NCC / Thương lái / Khách hàng) *
+                  {selectedInvoice && (
+                    <HelpTooltip text="Tự động khóa theo Hóa đơn gốc đã chọn để đảm bảo khớp công nợ và hồ sơ Thuế." />
+                  )}
+                </span>
                 <input
                   className="field"
                   required
+                  readOnly={Boolean(selectedInvoice)}
                   value={form.counterpartyName}
                   onChange={(e) => setForm((p) => ({ ...p, counterpartyName: e.target.value }))}
                   placeholder="Nhập tên đối tác hoặc chọn từ hóa đơn phía trên"
+                  style={selectedInvoice ? { background: "#f8fafc", color: "#334155", cursor: "not-allowed" } : undefined}
                 />
               </label>
 
@@ -601,9 +614,11 @@ export default function CashHubScreen() {
                 <span>Mã số thuế đối tác</span>
                 <input
                   className="field"
+                  readOnly={Boolean(selectedInvoice)}
                   value={form.taxCode}
                   onChange={(e) => setForm((p) => ({ ...p, taxCode: e.target.value }))}
                   placeholder="Tự điền khi chọn HĐ VAT"
+                  style={selectedInvoice ? { background: "#f8fafc", color: "#475569", fontFamily: "var(--font-mono)", cursor: "not-allowed" } : undefined}
                 />
               </label>
 
@@ -633,26 +648,49 @@ export default function CashHubScreen() {
                 </label>
               )}
 
-              {/* Row 3: Debit | Credit | Amount | Highlight Total Box */}
-              <label className="form-field span-3">
-                <span>TK Nợ / TK Có *</span>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                  <input
-                    className="field"
-                    value={form.debitAccount}
-                    onChange={(e) => setForm((p) => ({ ...p, debitAccount: e.target.value }))}
-                    placeholder="Nợ"
-                    aria-label="TK Nợ"
-                  />
-                  <input
-                    className="field"
-                    value={form.creditAccount}
-                    onChange={(e) => setForm((p) => ({ ...p, creditAccount: e.target.value }))}
-                    placeholder="Có"
-                    aria-label="TK Có"
-                  />
-                </div>
-              </label>
+              {/* Row 3: Debit | Credit (Locked by voucher type & invoice sync) | Amount | Highlight Total Box */}
+              {(() => {
+                const isDebitLocked = form.voucherType === "PT" || form.voucherType === "BC" || Boolean(selectedInvoice);
+                const isCreditLocked = form.voucherType === "PC" || form.voucherType === "BN" || Boolean(selectedInvoice);
+                const lockedStyle: React.CSSProperties = {
+                  background: "#f8fafc",
+                  color: "#475569",
+                  fontFamily: "var(--font-mono)",
+                  fontWeight: 600,
+                  cursor: "not-allowed"
+                };
+                return (
+                  <label className="form-field span-3">
+                    <span style={{ display: "flex", alignItems: "center" }}>
+                      TK Nợ / TK Có *
+                      <HelpTooltip
+                        align="left"
+                        text="Tài khoản quỹ/ngân hàng (1111/1121) cố định theo loại phiếu. Khi chọn Hóa đơn gốc, cả TK Nợ & TK Có (331/131) đều khóa tự động để chống hạch toán nhầm."
+                      />
+                    </span>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                      <input
+                        className="field"
+                        readOnly={isDebitLocked}
+                        value={form.debitAccount}
+                        onChange={(e) => setForm((p) => ({ ...p, debitAccount: e.target.value }))}
+                        placeholder="Nợ"
+                        aria-label="TK Nợ"
+                        style={isDebitLocked ? lockedStyle : { fontFamily: "var(--font-mono)", fontWeight: 600 }}
+                      />
+                      <input
+                        className="field"
+                        readOnly={isCreditLocked}
+                        value={form.creditAccount}
+                        onChange={(e) => setForm((p) => ({ ...p, creditAccount: e.target.value }))}
+                        placeholder="Có"
+                        aria-label="TK Có"
+                        style={isCreditLocked ? lockedStyle : { fontFamily: "var(--font-mono)", fontWeight: 600 }}
+                      />
+                    </div>
+                  </label>
+                );
+              })()}
 
               <label className="form-field span-3">
                 <span>Số tiền thanh toán (VNĐ) *</span>
